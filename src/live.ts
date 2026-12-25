@@ -60,26 +60,34 @@ export async function listScreens(workspaceId: string) {
 
 // ---------- Data ----------
 
+/** The last 24 clock hours, oldest first. */
+const hours = (rows: any[]) => Array.from({ length: 24 }, (_, i) => rows.filter((x) => x.ago === 23 - i).reduce((a, x) => ({ ok: a.ok + x.ok, failed: a.failed + x.failed }), { ok: 0, failed: 0 }));
+
 /** Everything the display needs. Leaves out inputs, API responses, error text and user accounts. */
 export async function snapshot(req: Request, res: Response) {
   const v = await viewer(req);
   if (!v) throw new UserError('This screen is not connected yet.', 401);
   const w = [v.workspace_id], day = `workspace_id=$1 and created_at > now() - interval '1 day'`;
-  const [workspace, systems, perSystem, apps, sum, minutes, recent] = await Promise.all([
+  const [workspace, systems, hourly, apps, sum, minutes, tools, replay] = await Promise.all([
     one('select name from workspaces where id=$1', w),
     accessibleSystems({ id: null as unknown as string, workspace_id: v.workspace_id, role: 'admin' }),
-    q(`select system_id, count(*)::int n from audit_logs where ${day} group by 1`, w),
+    q(`select system_id, (extract(epoch from date_trunc('hour', now()) - date_trunc('hour', created_at)) / 3600)::int ago, count(*) filter (where ok)::int ok, count(*) filter (where not ok)::int failed from audit_logs where ${day} group by 1, 2`, w),
     q(`select name, sum(n)::int calls from (
          select distinct c.name, 0 n from connections c join users u on u.id = c.user_id join systems s on s.id = c.system_id where u.workspace_id=$1 and u.active and s.enabled
          union all select source, count(*) from audit_logs where ${day} group by 1) x group by 1 order by 2 desc, 1 limit 50`, w),
     one(`select count(*)::int total, count(*) filter (where ok)::int ok, coalesce(percentile_cont(0.5) within group (order by duration_ms), 0)::int median_ms from audit_logs where ${day}`, w),
     q(`select (extract(epoch from date_trunc('minute', now()) - date_trunc('minute', created_at)) / 60)::int ago, count(*) filter (where ok)::int ok, count(*) filter (where not ok)::int failed
        from audit_logs where workspace_id=$1 and created_at >= date_trunc('minute', now()) - interval '59 minutes' group by 1`, w),
-    q(`select id::text key, system_id, system_name, source app, tool_name tool, ok, duration_ms ms, extract(epoch from now() - created_at)::int ago from audit_logs where workspace_id=$1 order by id desc limit 12`, w),
+    q(`select system_id, tool_name tool, count(*)::int n from audit_logs where ${day} group by 1, 2 order by n desc, 2 limit 500`, w),
+    // Newest first; replayed by the display while nothing else is happening.
+    q(`select system_id, system_name, source app, tool_name tool, ok, duration_ms ms, extract(epoch from now() - created_at)::int ago from audit_logs where ${day} order by id desc limit 240`, w),
   ]);
   res.json({
-    workspace: workspace?.name, ...sum, apps, recent,
-    systems: systems.map((s) => ({ id: s.id, name: s.name, hue: s.hue, enabled: s.enabled, calls: perSystem.find((x) => x.system_id === s.id)?.n ?? 0 })),
+    workspace: workspace?.name, ...sum, apps, replay, tools: tools.slice(0, 5), hours: hours(hourly),
+    systems: systems.map((s) => {
+      const mine = hourly.filter((x) => x.system_id === s.id);
+      return { id: s.id, name: s.name, hue: s.hue, enabled: s.enabled, calls: mine.reduce((a, x) => a + x.ok + x.failed, 0), failed: mine.reduce((a, x) => a + x.failed, 0), hours: hours(mine), tools: tools.filter((t) => t.system_id === s.id).slice(0, 4) };
+    }),
     minutes: Array.from({ length: 60 }, (_, i) => { const m = minutes.find((x) => x.ago === 59 - i); return { ok: m?.ok ?? 0, failed: m?.failed ?? 0 }; }),
   });
 }

@@ -29,7 +29,7 @@ const ICONS = {
   chart: 'M5 20v-7M12 20V4M19 20v-11', users: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20a6.500 6.500 0 0 1 13 0M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500a6.500 6.500 0 0 1 3.500 5.500',
   plus: 'M12 5v14M5 12h14', copy: 'M9 9h11v11H9zM15 9V4H4v11h5', check: 'M5 12.500l4.500 4.500L19 7', x: 'M6 6l12 12M18 6L6 18', play: 'M8 5l11 7-11 7z', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', file: 'M6 3h8l4 4v14H6zM14 3v4h4', terminal: 'M4 5h16v14H4zM8 10l2.500 2L8 14M13 15h3', pencil: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
-  chat: 'M4 5h16v11H11l-4 4v-4H4z', cursor: 'M5 4l14 6-6 2.500L10 19z', arrow: 'M19 12H5M11 6l-6 6 6 6', out: 'M14 4h5v16h-5M4 12h10M10 8l4 4-4 4', cut: 'M4 12h5M15 12h5M10 7l4 10', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
+  chat: 'M4 5h16v11H11l-4 4v-4H4z', spark: 'M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z', flow: 'M5 8a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM19 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM5 21a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM7.500 5.500c6 0 3 6.500 9 6.500M7.500 18.500c6 0 3-6.500 9-6.500', gauge: 'M4 17a8 8 0 1 1 16 0M12 17l4-5', cursor: 'M5 4l14 6-6 2.500L10 19z', arrow: 'M19 12H5M11 6l-6 6 6 6', out: 'M14 4h5v16h-5M4 12h10M10 8l4 4-4 4', cut: 'M4 12h5M15 12h5M10 7l4 10', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
 };
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 
@@ -37,7 +37,7 @@ const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w)
 /** A coloured plug: the visual identity of each system. */
 export const plug = (sys, cls = '', props = {}) => h(`span.plug.hue-${sys.hue ?? 0}${cls}`, { 'aria-hidden': 'true', ...props }, initials(sys.name));
 export const face = (name, i = 0) => h(`span.face.hue-${i % 6}`, { 'aria-hidden': 'true' }, initials(name));
-export const clientIcon = (name) => (/code|curl|cli/i.test(name) ? 'terminal' : /cursor/i.test(name) ? 'cursor' : 'chat');
+export const clientIcon = (name) => (/code|curl|\bcli\b/i.test(name) ? 'terminal' : /cursor/i.test(name) ? 'cursor' : /gpt|openai/i.test(name) ? 'spark' : /n8n|zapier|make\b|flow|automat/i.test(name) ? 'flow' : /^dashboard/i.test(name) ? 'gauge' : 'chat');
 export const chip = (name) => h('span.chip', { 'aria-hidden': 'true' }, icon(clientIcon(name)));
 export const hubMini = () => h('span.hub-mini', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
 export const wire = (cls = '.live') => h(`i.wire${cls}`, { 'aria-hidden': 'true' });

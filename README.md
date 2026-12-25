@@ -128,7 +128,15 @@ Pop-ups become panels: from the right on tablets, from the bottom on phones.
 
 ## Live display for a TV
 
-Open `/tv` to show the gateway at work on a big screen. Each moving light is a real tool call: it leaves the AI app, passes through the gateway, reaches the system, and comes back green for success or red for failure. When nothing is being called, nothing moves.
+Open `/tv` to show the gateway at work on a big screen. Each moving light is a real tool call: it leaves the AI app, passes through the gateway, reaches the system, and comes back green for success or red for failure. Lights, glow and colour get livelier as calls increase.
+
+When no call has come in for 20 seconds, the display changes scenes by itself:
+
+- **Replay:** the calls of the last 24 hours, played back in under a minute. It is always labelled "Replay" so nobody mistakes it for live activity.
+- **Close-up:** one of the busiest systems, with its calls per hour and most used tools.
+- **The last 24 hours:** a clock face of calls per hour, with the busiest hour, success rate and typical time.
+
+A new call brings the live map back immediately.
 
 ![Live display showing calls travelling between AI apps and systems](docs/images/tv.gif)
 
@@ -142,7 +150,11 @@ The TV starts by itself, so nobody has to type a password with a remote control.
 - **What it shows:** company name, system names, app or token names, tool names, results and timings for the last 24 hours. It never receives inputs, API responses, error text or user accounts.
 - **Remove a screen** at any time under **TV display**. It goes dark immediately, and a connected TV has no access to the dashboard or to any tool.
 - It fits landscape and portrait screens, tablets and phones. It reconnects by itself after a network problem and asks the TV not to sleep, where the browser supports it.
-- It needs a reasonably modern browser. If the one built into the TV is too old, use a streaming stick or a small computer.
+- Slow devices automatically get simpler effects. It needs a reasonably modern browser. If the one built into the TV is too old, use a streaming stick or a small computer.
+
+| Close-up | The last 24 hours |
+|---|---|
+| ![Close-up of one system](docs/images/tv-focus.png) | ![Calls by hour on a clock face](docs/images/tv-day.png) |
 
 ![Choosing TV display in the dashboard](docs/images/tv-display.png)
 
@@ -247,6 +259,7 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/gateway_test npm test
 | `src/mcp.ts`, `src/oauth.ts` | MCP endpoint, and OAuth for clients |
 | `src/outbound.ts` | Outgoing requests and blocking of internal addresses |
 | `src/api.ts`, `src/session.ts` | Dashboard API and login sessions |
+| `public/tv.js`, `public/scene.js` | Live display: words and scenes, and the animated map |
 | `src/live.ts` | Live display: paired screens and realtime events |
 | `src/db.ts` | Database schema and migrations |
 | `public/` | Dashboard |

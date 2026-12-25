@@ -228,7 +228,9 @@ test('live display: pairing, realtime events, no private data, removal', async (
   await admin.api('POST', '/screens', { code, name: 'Again' }, [400]);
   const snap = await tv.api('GET', '/tv');
   assert.equal(snap.minutes.length, 60);
-  assert.ok(snap.total > 0 && snap.recent[0].tool);
+  assert.ok(snap.total > 0 && snap.replay[0].tool);
+  const sum = (list: any[]) => list.reduce((a, x) => a + x.ok + x.failed, 0);
+  assert.deepEqual([snap.hours.length, sum(snap.hours), sum(snap.systems.flatMap((s: any) => s.hours))], [24, snap.total, snap.total]);
   // A paired screen can watch, and nothing else
   for (const p of ['/systems', '/logs', '/screens']) await tv.api('GET', p, undefined, [401]);
 
