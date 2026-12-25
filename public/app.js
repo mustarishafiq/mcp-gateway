@@ -88,7 +88,7 @@ const morph = (id) => ({ vars: { 'view-transition-name': `sys-${id}` } });
 function shell(...content) {
   const items = [['#/', 'Systems', 'plug'], ['#/connections', 'Connections', 'link'], ['#/log', 'Log', 'chart'], ...(isAdmin() ? [['#/users', 'Users', 'users']] : [])];
   const now = location.hash || '#/';
-  const active = (p) => (p === '#/' ? now === '#/' || /^#\/(s\/|baru)/.test(now) : now.startsWith(p));
+  const active = (p) => (p === '#/' ? now === '#/' || /^#\/(s\/|new)/.test(now) : now.startsWith(p) || (p === '#/log' && now === '#/tv'));
   $app.replaceChildren(
     h('header.top', h('a.brand', { href: '#/' }, hubMini(), h('span', 'MCP Gateway')),
       h('nav.dock', { 'aria-label': 'Main' }, items.map(([p, l, i]) => h('a', { href: p, 'aria-current': active(p) && 'page' }, active(p) && h('i.blob'), icon(i), h('span', l)))),
@@ -102,7 +102,7 @@ async function route(e) {
   if (!me) return;
   const turn = ++nav, [, a, b, c] = (location.hash || '#/').split('/');
   document.querySelectorAll('dialog').forEach((d) => d.close());
-  const pages = { '': systemsPage, new: newSystemPage, s: () => systemPage(b, c), log: logPage, connections: connectionsPage, users: usersPage, account: accountPage };
+  const pages = { '': systemsPage, new: newSystemPage, s: () => systemPage(b, c), log: logPage, connections: connectionsPage, users: usersPage, account: accountPage, ...(isAdmin() ? { tv: screensPage } : {}) };
   let view;
   try { view = [await (pages[a ?? ''] ?? systemsPage)()].flat(); } catch (x) {
     view = [h('div.empty', h('div.rail', plug({ name: '?', hue: 0 }), wire('.cut'), hubMini()), h('h1', 'This page could not be opened'), h('p', x.message), h('button.btn', { onclick: route }, 'Try again'))];
@@ -451,10 +451,30 @@ async function logPage() {
   await load();
   const most = st.top[0]?.n ?? 1, total = h('b.big');
   countUp(total, st.total);
-  return [head('Log', 'Calls from AI and dashboard tests in the last 24 hours.'),
+  return [head('Log', 'Calls from AI and dashboard tests in the last 24 hours.', isAdmin() && h('a.btn', { href: '#/tv' }, icon('play'), 'TV display')),
     h('section.dash', h('div.sheet.wide', h('div.lead', total, h('span', 'calls')), hourChart(st.hours)), h('div.sheet.center', h('h2', 'Success rate'), ring(st.ok, st.total), h('small', st.total ? `Typical time ${st.median_ms} ms` : 'No data yet')),
       h('div.sheet', h('h2', 'Most used'), st.top.length ? h('ol.top5', st.top.map((x, i) => h('li', { vars: { '--v': x.n / most, '--i': i } }, h('span', { title: `${x.tool_name}, ${x.system_name}` }, x.tool_name, h('small', ` ${x.system_name}`)), h('b', String(x.n)), h('i')))) : h('p.muted', 'The tools you use will appear here.'))),
     h('div.tools-bar', sys, h('label.check', failed, 'Failed only')), box];
+}
+
+// ---------- TV display ----------
+
+async function screensPage() {
+  const list = await api('GET', '/screens');
+  const open = () => h('a.btn', { href: '/tv', target: '_blank', rel: 'noopener' }, icon('play'), 'Open on this screen');
+  const add = () => h('button.btn.primary', { onclick: screenDialog }, icon('plus'), 'Connect a TV');
+  return [head('TV display', 'A live map of every call, made for a big screen.', h('div.actions', add(), open()), ['#/log', 'Log']),
+    h('section.hero.tv-hero', h('div.tv-set', { 'aria-hidden': 'true' }, demoStage()),
+      h('ol.steps', h('li', 'On the TV, open its web browser and go to ', h('b', `${location.host}/tv`)), h('li', 'The TV shows a 6-character code'), h('li', 'Choose “Connect a TV” here and enter the code'))),
+    list.length > 0 && h('ul.links', list.map((x, i) => h('li.sheet.linkcard', { vars: { '--i': Math.min(i, 12) } }, h('div.rail', h('span.tv-mini'), wire(x.online ? '.live' : '.cut'), hubMini()),
+      h('div.main', h('h2', x.name), h('p', x.online ? h('span.ok', 'Showing now') : 'Not showing'), h('small', x.online ? `Connected ${fmtDay.format(new Date(x.created_at))}.` : `Last seen: ${when(x.last_seen_at)}.`)),
+      h('button.btn.small.danger', { 'aria-label': `Remove ${x.name}`, onclick: () => confirmDelete(`Remove ${x.name}?`, 'This screen stops showing the live map immediately. You can connect it again with a new code.', 'Remove screen', async () => { await api('DELETE', `/screens/${x.id}`); toast('Screen removed'); await refresh(); }) }, icon('cut'), 'Remove'))))];
+}
+function screenDialog() {
+  const f = form(async (el) => { await api('POST', '/screens', { code: el.code.value, name: el.name.value }); d.close(); toast('Screen connected'); setTimeout(refresh, 3500); await refresh(); },
+    field('Code on the TV', input('code', { required: true, maxlength: 9, autocapitalize: 'characters', spellcheck: 'false', class: 'code-input', placeholder: 'ABC234' }), 'Only enter a code from a screen you can see.'),
+    field('Screen name', input('name', { required: true, maxlength: 60, placeholder: 'Office lobby' })));
+  const d = modal('Connect a TV', f, h('button.btn.primary', { type: 'submit', form: f.id }, 'Connect screen'));
 }
 
 // ---------- Users & account ----------

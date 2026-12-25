@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { decrypt } from './crypto.js';
 import { q } from './db.js';
 import { UserError } from './errors.js';
+import { publish } from './live.js';
 import { outbound } from './outbound.js';
 import { type Param, type ToolDef } from './tools.js';
 
@@ -79,19 +81,21 @@ export function buildRequest(system: SystemRow, secret: string, tool: ToolDef, a
 function redactor(system: SystemRow, secret: string) {
   if (secret.length < 6) return (s: string) => s;
   const forms = [...new Set([Buffer.from(`${system.auth_config.username ?? ''}:${secret}`).toString('base64'), encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1), secret])];
-  return (s: string) => forms.reduce((t, f) => t.replaceAll(f, '[disembunyikan]'), s);
+  return (s: string) => forms.reduce((t, f) => t.replaceAll(f, '[hidden]'), s);
 }
 
 const SENSITIVE = /pass(word|wd|code)?$|secret|token|authorization|api[-_]?key|(^|[_-])(pin|otp|cvv|cvc)($|[_-])|card[-_]?n(o|um)/i;
 export function redactArgs(v: unknown, depth = 0): unknown {
   if (depth > 6) return '…';
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => redactArgs(x, depth + 1));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE.test(k) ? '[disembunyikan]' : redactArgs(x, depth + 1)]));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE.test(k) ? '[hidden]' : redactArgs(x, depth + 1)]));
   return typeof v === 'string' && v.length > 500 ? `${v.slice(0, 500)}…` : v;
 }
 
 export async function callTool(system: SystemRow, tool: ToolRow, args: Record<string, unknown>, by: { userId: string; source: string }): Promise<CallResult> {
   const started = performance.now();
+  const live = { key: randomUUID(), system_id: system.id, system_name: system.name, app: by.source, tool: tool.name };
+  publish(system.workspace_id, 'start', live);
   let result: CallResult;
   let clean = (s: string) => s;
   try {
@@ -119,11 +123,13 @@ export async function callTool(system: SystemRow, tool: ToolRow, args: Record<st
     if (!(e instanceof UserError)) console.error('Error while running a tool:', e instanceof Error ? clean(e.message) : e);
     result = { ok: false, status: null, text: e instanceof UserError ? clean(e.message) : 'Internal gateway error. Check the server log.' };
   }
+  const ms = Math.round(performance.now() - started);
   await q(
     `insert into audit_logs (workspace_id, system_id, user_id, system_name, tool_name, source, access, request, args, status, ok, error, duration_ms)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [system.workspace_id, system.id, by.userId, system.name, tool.name, by.source, tool.access, `${tool.method} ${tool.path}`,
-      clean(JSON.stringify(redactArgs(args))).replaceAll('\\u0000', ''), result.status, result.ok, result.ok ? null : result.text.slice(0, 500).replaceAll('\0', ''), Math.round(performance.now() - started)],
+      clean(JSON.stringify(redactArgs(args))).replaceAll('\\u0000', ''), result.status, result.ok, result.ok ? null : result.text.slice(0, 500).replaceAll('\0', ''), ms],
   );
+  publish(system.workspace_id, 'end', { ...live, ok: result.ok, ms });
   return result;
 }

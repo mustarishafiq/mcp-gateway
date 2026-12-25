@@ -36,6 +36,7 @@ export function createApp() {
   app.use(mcp);
   app.use('/api', api);
   for (const font of ['gabarito', 'onest']) app.use('/fonts', express.static(dir(`../node_modules/@fontsource-variable/${font}/files`), { maxAge: '30d' }));
+  app.get('/tv', (_req, res) => { res.sendFile(dir('../public/tv.html')); });
   app.use(express.static(dir('../public')));
   app.use((_req, res) => { res.status(404).type('text').send('Not found'); });
 

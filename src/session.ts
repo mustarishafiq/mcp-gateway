@@ -10,8 +10,9 @@ const COOKIE = config.secureCookies ? '__Host-mcpgw' : 'mcpgw';
 const DAYS = 14;
 // Lax is required: MCP clients open /authorize from another site.
 const cookieOpts = { httpOnly: true, secure: config.secureCookies, sameSite: 'lax' as const, path: '/' };
-const readCookie = (req: Request) =>
-  req.headers.cookie?.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+export const cookie = (req: Request, name: string) =>
+  req.headers.cookie?.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
+const readCookie = (req: Request) => cookie(req, COOKIE);
 
 export async function startSession(res: Response, userId: string) {
   const id = randomToken();

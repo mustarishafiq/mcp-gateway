@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const PORT = 3977, GW = `http://localhost:${PORT}`, SECRET = 'rahsia-kunci-123456';
+const PORT = 3977, GW = `http://localhost:${PORT}`, SECRET = 'secret-key-123456';
 process.env.PORT = String(PORT);
 process.env.PUBLIC_URL = GW;
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
@@ -52,7 +52,7 @@ before(async () => {
   await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`;
   server = createApp().listen(PORT);
-  await admin.api('POST', '/setup', { code: 'salah', name: 'A', email: 'a@x.my', workspace: 'X', password: 'long-test-password' }, [400]);
+  await admin.api('POST', '/setup', { code: 'wrong', name: 'A', email: 'a@x.my', workspace: 'X', password: 'long-test-password' }, [400]);
   await admin.api('POST', '/setup', { code: setupCodeForTests(), name: 'A', email: 'a@x.my', workspace: 'X', password: 'long-test-password' });
   await admin.api('POST', '/setup', { code: setupCodeForTests(), name: 'B', email: 'b@x.my', workspace: 'X', password: 'long-test-password' }, [400]);
   admin.csrf = (await admin.api('GET', '/me')).user.csrf;
@@ -152,7 +152,7 @@ test('OAuth read and write: writes succeed, the log masks sensitive fields', asy
   assert.equal(stats.hours.length, 24);
   assert.equal(stats.hours.reduce((a: number, h: any) => a + h.ok + h.failed, 0), stats.total);
   assert.equal((await admin.api('GET', '/systems'))[0].hours.at(-1), stats.total);
-  assert.deepEqual([log.tool_name, log.ok, log.source, log.args], ['create_order', true, 'Test <b>', { sku: 'A1', password: '[disembunyikan]' }]);
+  assert.deepEqual([log.tool_name, log.ok, log.source, log.args], ['create_order', true, 'Test <b>', { sku: 'A1', password: '[hidden]' }]);
 });
 
 test('bad input, API errors, redirects and large responses', async () => {
@@ -192,7 +192,7 @@ test('members: access per system, no admin rights, revoked immediately', async (
 test('a token for one system fails on another, and disabled systems are blocked', async () => {
   const { slug, id } = await admin.api('POST', '/systems', { name: 'Test Shop', base_url: base });
   assert.equal(slug, 'test-shop-2');
-  const { token } = await admin.api('POST', '/connections', { system_id: id, name: 'dua' });
+  const { token } = await admin.api('POST', '/connections', { system_id: id, name: 'two' });
   await assert.rejects(connect(system.mcp_url, token));
   await (await connect(`${GW}/mcp/${slug}`, token)).close();
   await admin.api('POST', `/systems/${id}/enabled`, { enabled: false });
@@ -211,11 +211,45 @@ test('CSRF, SSRF and host changes without a credential are blocked', async () =>
   const hosts = readFileSync('/etc/hosts', 'utf8');
   const name = hosts.match(/^127\.\S+\s+(?!localhost)(\S+)/m)?.[1];
   if (name) await assert.rejects(outbound(new URL(`http://${name}:${new URL(base).port}/`), {}, 1000), /internal address/);
-  await admin.api('PUT', `/systems/${system.id}`, { name: 'K', base_url: 'https://jahat.example.com', auth_type: 'api_key', auth_config: { in: 'header', name: 'X-Api-Key' } }, [400]);
+  await admin.api('PUT', `/systems/${system.id}`, { name: 'K', base_url: 'https://evil.example.com', auth_type: 'api_key', auth_config: { in: 'header', name: 'X-Api-Key' } }, [400]);
+});
+
+test('live display: pairing, realtime events, no private data, removal', async () => {
+  const tv = new Browser();
+  await tv.api('GET', '/tv', undefined, [401]);
+  await tv.api('GET', '/tv/stream', undefined, [401]);
+  const { code } = await tv.api('POST', '/tv/code');
+  assert.match(code, /^[A-Z2-9]{6}$/);
+  assert.equal((await tv.api('POST', '/tv/code')).code, code);
+  await tv.api('GET', '/tv', undefined, [401]);
+  await member.api('POST', '/screens', { code, name: 'TV' }, [403]);
+  await admin.api('POST', '/screens', { code: 'WRONG1', name: 'TV' }, [400]);
+  await admin.api('POST', '/screens', { code: code.toLowerCase(), name: 'Lobby' });
+  await admin.api('POST', '/screens', { code, name: 'Again' }, [400]);
+  const snap = await tv.api('GET', '/tv');
+  assert.equal(snap.minutes.length, 60);
+  assert.ok(snap.total > 0 && snap.recent[0].tool);
+  // A paired screen can watch, and nothing else
+  for (const p of ['/systems', '/logs', '/screens']) await tv.api('GET', p, undefined, [401]);
+
+  const res = await tv.raw('GET', '/api/tv/stream'), reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match(res.headers.get('content-type')!, /event-stream/);
+  let text = ''; const until = async (s: string) => { while (!text.includes(s)) { const r = await reader.read(); if (r.done) throw new Error('closed'); text += r.value; } };
+  await until('event: beat');
+  const [screen] = await admin.api('GET', '/screens');
+  assert.deepEqual([screen.name, screen.online, 'hash' in screen], ['Lobby', true, false]);
+  const { tools } = await admin.api('GET', `/systems/${system.id}`);
+  await admin.api('POST', `/systems/${system.id}/tools/${tools.find((t: any) => t.name === 'get_order').id}/run`, { args: { id: 'private-77' } });
+  await until('event: end');
+  assert.ok(text.indexOf('event: start') < text.indexOf('event: end'));
+  for (const s of ['private-77', SECRET, 'a@x.my']) assert.ok(!(text + JSON.stringify(await tv.api('GET', '/tv'))).includes(s), s);
+  await admin.api('DELETE', `/screens/${screen.id}`);
+  await assert.rejects(until('never'), /closed/);
+  await tv.api('GET', '/tv', undefined, [401]);
 });
 
 test('client registration rejects dangerous redirects', async () => {
   const reg = async (uri: string) => (await fetch(`${GW}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [uri] }) })).status;
-  for (const u of ['javascript:alert(1)', 'http://jahat.com/cb', 'data://x', 'https://ok.com/#f']) assert.equal(await reg(u), 400, u);
+  for (const u of ['javascript:alert(1)', 'http://evil.com/cb', 'data://x', 'https://ok.com/#f']) assert.equal(await reg(u), 400, u);
   for (const u of ['https://claude.ai/api/mcp/auth_callback', 'cursor://anysphere.cursor-mcp/oauth/callback']) assert.equal(await reg(u), 201, u);
 });

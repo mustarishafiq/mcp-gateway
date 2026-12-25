@@ -5,6 +5,7 @@ import { one, q, tx } from './db.js';
 import { UserError } from './errors.js';
 import { callTool, type SystemRow, type ToolRow } from './execute.js';
 import { importText } from './importers.js';
+import { approveCode, listScreens, publish, requestCode, snapshot, stream } from './live.js';
 import { accessibleSystems, mcpUrl } from './oauth.js';
 import { checkUrl, outbound } from './outbound.js';
 import { RateLimit } from './ratelimit.js';
@@ -71,8 +72,17 @@ api.post('/login', async (req, res) => {
   res.json({ ok: true });
 });
 
+// The live display works with an admin session or a paired TV, so it checks access itself.
+api.get('/tv', snapshot);
+api.get('/tv/stream', stream);
+api.post('/tv/code', requestCode);
+
 api.use(requireUser);
 const me = (res: express.Response) => res.locals.user as User;
+api.use((req, res, next) => {
+  if (req.method !== 'GET' && !req.path.endsWith('/run')) res.on('finish', () => { if (res.statusCode < 400) publish(me(res).workspace_id, 'changed'); });
+  next();
+});
 
 api.post('/logout', async (req, res) => { await endSession(req, res); res.json({ ok: true }); });
 api.post('/password', async (req, res) => {
@@ -296,6 +306,19 @@ api.get('/logs', async (req, res) => {
     from audit_logs l left join users x on x.id = l.user_id
     where l.workspace_id=$1 and ($2='admin' or l.user_id=$3) and ($4::bigint is null or l.id < $4) and ($5::text is null or l.system_id::text=$5) and (not $6 or not l.ok)
     order by l.id desc limit 50`, [u.workspace_id, u.role, u.id, before, req.query.system ? String(req.query.system) : null, req.query.failed === '1']));
+});
+
+// ---------- TV screens ----------
+
+api.get('/screens', requireAdmin, async (_req, res) => { res.json(await listScreens(me(res).workspace_id)); });
+api.post('/screens', requireAdmin, async (req, res) => {
+  await approveCode(me(res).workspace_id, text(req.body?.code, 'Code', 20), text(req.body?.name, 'Screen name', 60));
+  res.status(201).json({ ok: true });
+});
+api.delete('/screens/:id', requireAdmin, async (req, res) => {
+  const r = await q('delete from tv_screens where id::text=$1 and workspace_id=$2 returning id', [req.params.id, me(res).workspace_id]);
+  if (!r.length) throw new UserError('Screen not found.', 404);
+  res.json({ ok: true });
 });
 
 // ---------- Users ----------

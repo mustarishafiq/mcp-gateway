@@ -139,6 +139,17 @@ const migrations = [
   create index on audit_logs (workspace_id, id desc);
   create index on audit_logs (system_id, created_at);
   `,
+  `
+  create table tv_screens (
+    id uuid primary key default gen_random_uuid(),
+    workspace_id uuid not null references workspaces on delete cascade,
+    name text not null,
+    hash text not null unique,
+    created_at timestamptz not null default now(),
+    last_seen_at timestamptz
+  );
+  create index on audit_logs (workspace_id, created_at);
+  `,
 ];
 
 export async function migrate() {

@@ -11,6 +11,7 @@
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [A tour of the system](#a-tour-of-the-system)
+- [Live display for a TV](#live-display-for-a-tv)
 - [Install with Docker](#install-with-docker)
 - [Connect an AI app](#connect-an-ai-app)
 - [Configuration](#configuration)
@@ -28,6 +29,7 @@
 | **Clients** | One MCP URL per system over Streamable HTTP, with OAuth login. Personal tokens for apps without OAuth |
 | **Access control** | Admin and member roles, access per system, and separate read and write permission |
 | **Monitoring** | 24-hour charts, success rate, most used tools and a call log you can filter by system or failures |
+| **Live display** | A full-screen map for a TV that shows every call as it happens |
 | **Interface** | Animated dashboard for desktop, tablet and mobile from 320px. Respects the "reduce motion" setting |
 
 ## How it works
@@ -123,6 +125,26 @@ Add staff and choose which systems each person can use.
 Pop-ups become panels: from the right on tablets, from the bottom on phones.
 
 ![Tablet and mobile layouts, with panels open](docs/images/responsive.png)
+
+## Live display for a TV
+
+Open `/tv` to show the gateway at work on a big screen. Each moving light is a real tool call: it leaves the AI app, passes through the gateway, reaches the system, and comes back green for success or red for failure. When nothing is being called, nothing moves.
+
+![Live display showing calls travelling between AI apps and systems](docs/images/tv.gif)
+
+**Connect a TV**
+
+1. On the TV, open the web browser and go to `https://mcp.example.com/tv`. A 6-character code appears.
+2. On your phone or computer, go to **Log → TV display → Connect a TV** and enter the code.
+
+The TV starts by itself, so nobody has to type a password with a remote control. An admin who is already logged in can also open `/tv` directly.
+
+- **What it shows:** company name, system names, app or token names, tool names, results and timings for the last 24 hours. It never receives inputs, API responses, error text or user accounts.
+- **Remove a screen** at any time under **TV display**. It goes dark immediately, and a connected TV has no access to the dashboard or to any tool.
+- It fits landscape and portrait screens, tablets and phones. It reconnects by itself after a network problem and asks the TV not to sleep, where the browser supports it.
+- It needs a reasonably modern browser. If the one built into the TV is too old, use a streaming stick or a small computer.
+
+![Choosing TV display in the dashboard](docs/images/tv-display.png)
 
 ## Install with Docker
 
@@ -225,6 +247,7 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/gateway_test npm test
 | `src/mcp.ts`, `src/oauth.ts` | MCP endpoint, and OAuth for clients |
 | `src/outbound.ts` | Outgoing requests and blocking of internal addresses |
 | `src/api.ts`, `src/session.ts` | Dashboard API and login sessions |
+| `src/live.ts` | Live display: paired screens and realtime events |
 | `src/db.ts` | Database schema and migrations |
 | `public/` | Dashboard |
 | `test/` | Importer tests and end-to-end gateway tests |
