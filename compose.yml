@@ -1,0 +1,38 @@
+services:
+  gateway:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 3000
+      TRUST_PROXY: 1
+      DATABASE_URL: postgres://gateway:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD dalam .env}@db:5432/gateway
+    depends_on:
+      db: { condition: service_healthy }
+    expose: ["3000"]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_DB: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway"]
+      interval: 5s
+      retries: 10
+
+  # HTTPS automatik. Buang bahagian ini jika anda sudah ada Nginx/Traefik sendiri.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${PUBLIC_URL} --to gateway:3000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [gateway]
+
+volumes:
+  db:
+  caddy:
