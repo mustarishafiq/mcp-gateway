@@ -5,7 +5,7 @@ import { cleanup, migrate, pool } from './db.js';
 
 await migrate();
 await cleanup();
-setInterval(() => cleanup().catch((e) => console.error('Pembersihan gagal:', e.message)), 3600_000).unref();
+setInterval(() => cleanup().catch((e) => console.error('Cleanup failed:', e.message)), 3600_000).unref();
 await announceSetup();
 
 const server = createApp().listen(config.port, () => console.log(`MCP Gateway: ${config.publicUrl} (port ${config.port})`));

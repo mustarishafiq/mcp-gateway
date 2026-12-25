@@ -14,23 +14,23 @@ import { parseTool, RESERVED_HEADERS, snake, type ToolDef } from './tools.js';
 const setupCode = randomToken().slice(0, 12);
 const hasUsers = async () => !!(await one('select 1 from users limit 1'));
 export async function announceSetup() {
-  if (!(await hasUsers())) console.log(`\nBelum ada admin. Buka dashboard dan guna kod persediaan ini: ${setupCode}\n`);
+  if (!(await hasUsers())) console.log(`\nNo admin yet. Open the dashboard and use this setup code: ${setupCode}\n`);
 }
 export const setupCodeForTests = () => setupCode;
 
 const text = (v: unknown, label: string, max = 200) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (!s) throw new UserError(`${label} diperlukan.`);
-  if (s.length > max) throw new UserError(`${label} terlalu panjang (maksimum ${max} aksara).`);
+  if (!s) throw new UserError(`${label} is required.`);
+  if (s.length > max) throw new UserError(`${label} is too long (maximum ${max} characters).`);
   return s;
 };
 const email = (v: unknown) => {
-  const e = text(v, 'E-mel').toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(e)) throw new UserError('E-mel tidak sah.');
+  const e = text(v, 'Email').toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(e)) throw new UserError('Email is not valid.');
   return e;
 };
 const password = (v: unknown) => {
-  if (typeof v !== 'string' || v.length < 10 || v.length > 200) throw new UserError('Kata laluan mesti sekurang-kurangnya 10 aksara.');
+  if (typeof v !== 'string' || v.length < 10 || v.length > 200) throw new UserError('Password must be at least 10 characters.');
   return v;
 };
 
@@ -47,12 +47,12 @@ api.get('/me', async (req, res) => {
   res.json(user ? { user } : { setup: !(await hasUsers()) });
 });
 api.post('/setup', async (req, res) => {
-  if (!loginIp.take(req.ip ?? '')) throw new UserError('Terlalu banyak cubaan. Cuba lagi dalam 15 minit.', 429);
-  if (!safeEqual(String(req.body?.code ?? '').trim(), setupCode)) throw new UserError('Kod persediaan salah. Semak log server.');
-  const [n, e, w, h] = [text(req.body.name, 'Nama', 80), email(req.body.email), text(req.body.workspace, 'Nama syarikat', 80), await hashPassword(password(req.body.password))];
+  if (!loginIp.take(req.ip ?? '')) throw new UserError('Too many attempts. Try again in 15 minutes.', 429);
+  if (!safeEqual(String(req.body?.code ?? '').trim(), setupCode)) throw new UserError('Wrong setup code. Check the server log.');
+  const [n, e, w, h] = [text(req.body.name, 'Name', 80), email(req.body.email), text(req.body.workspace, 'Company name', 80), await hashPassword(password(req.body.password))];
   const id = await tx(async (c) => {
     await c.query('select pg_advisory_xact_lock(727402)');
-    if ((await c.query('select 1 from users limit 1')).rowCount) throw new UserError('Admin sudah wujud. Sila log masuk.');
+    if ((await c.query('select 1 from users limit 1')).rowCount) throw new UserError('An admin already exists. Please log in.');
     const ws = (await c.query('insert into workspaces (name) values ($1) returning id', [w])).rows[0].id;
     return (await c.query(`insert into users (workspace_id, email, name, password_hash, role) values ($1,$2,$3,$4,'admin') returning id`, [ws, e, n, h])).rows[0].id;
   });
@@ -61,11 +61,11 @@ api.post('/setup', async (req, res) => {
 });
 api.post('/login', async (req, res) => {
   const e = String(req.body?.email ?? '').trim().toLowerCase();
-  if (!loginIp.take(req.ip ?? '') || !loginAccount.take(e)) throw new UserError('Terlalu banyak cubaan. Cuba lagi dalam 15 minit.', 429);
+  if (!loginIp.take(req.ip ?? '') || !loginAccount.take(e)) throw new UserError('Too many attempts. Try again in 15 minutes.', 429);
   const u = await one('select id, password_hash, active from users where email=$1', [e]);
-  // Masa jawapan sama walaupun e-mel tak wujud.
+  // Take the same time to answer even when the email does not exist.
   const ok = await verifyPassword(String(req.body?.password ?? '').slice(0, 200), u?.password_hash ?? (await (dummyHash ??= hashPassword(randomToken()))));
-  if (!u || !ok || !u.active) throw new UserError('E-mel atau kata laluan salah.', 401);
+  if (!u || !ok || !u.active) throw new UserError('Wrong email or password.', 401);
   loginAccount.clear(e);
   await startSession(res, u.id);
   res.json({ ok: true });
@@ -77,16 +77,16 @@ const me = (res: express.Response) => res.locals.user as User;
 api.post('/logout', async (req, res) => { await endSession(req, res); res.json({ ok: true }); });
 api.post('/password', async (req, res) => {
   const u = me(res);
-  if (!loginAccount.take(u.email)) throw new UserError('Terlalu banyak cubaan. Cuba lagi dalam 15 minit.', 429);
+  if (!loginAccount.take(u.email)) throw new UserError('Too many attempts. Try again in 15 minutes.', 429);
   const row = await one('select password_hash from users where id=$1', [u.id]);
-  if (!(await verifyPassword(String(req.body?.current ?? '').slice(0, 200), row!.password_hash))) throw new UserError('Kata laluan semasa salah.');
+  if (!(await verifyPassword(String(req.body?.current ?? '').slice(0, 200), row!.password_hash))) throw new UserError('Current password is wrong.');
   await q('update users set password_hash=$1 where id=$2', [await hashPassword(password(req.body.password)), u.id]);
   await q('delete from sessions where user_id=$1', [u.id]);
   await startSession(res, u.id);
   res.json({ ok: true });
 });
 
-// ---------- Sistem ----------
+// ---------- Systems ----------
 
 const publicSystem = ({ secret_enc, workspace_id, ...s }: SystemRow, admin: boolean) =>
   admin ? { ...s, has_secret: !!secret_enc, mcp_url: mcpUrl(s.slug) }
@@ -94,37 +94,37 @@ const publicSystem = ({ secret_enc, workspace_id, ...s }: SystemRow, admin: bool
 
 async function getSystem(res: express.Response, id: unknown) {
   const s = (await accessibleSystems(me(res))).find((x) => x.id === id);
-  if (!s) throw new UserError('Sistem tidak dijumpai.', 404);
+  if (!s) throw new UserError('System not found.', 404);
   return s;
 }
 
 function parseSystem(b: any, old?: SystemRow) {
-  const url = checkUrl(text(b.base_url, 'URL asas', 500));
-  if (url.search || url.hash) throw new UserError('URL asas tidak boleh ada "?" atau "#".');
+  const url = checkUrl(text(b.base_url, 'Base URL', 500));
+  if (url.search || url.hash) throw new UserError('Base URL cannot contain "?" or "#".');
   const base_url = url.href.replace(/\/+$/, '');
   const auth_type = b.auth_type ?? 'none';
-  if (!['none', 'api_key', 'bearer', 'basic'].includes(auth_type)) throw new UserError('Jenis pengesahan tidak sah.');
+  if (!['none', 'api_key', 'bearer', 'basic'].includes(auth_type)) throw new UserError('Authentication type is not valid.');
   let auth_config: Record<string, string> = {};
   if (auth_type === 'basic') auth_config = { username: String(b.auth_config?.username ?? '').slice(0, 200) };
   if (auth_type === 'api_key') {
-    const name = text(b.auth_config?.name, 'Nama header atau query untuk API key', 100);
+    const name = text(b.auth_config?.name, 'Header or query name for the API key', 100);
     const where = b.auth_config?.in === 'query' ? 'query' : 'header';
-    if (where === 'header' && !/^[A-Za-z0-9-_]+$/.test(name)) throw new UserError('Nama header tidak sah.');
+    if (where === 'header' && !/^[A-Za-z0-9-_]+$/.test(name)) throw new UserError('Header name is not valid.');
     auth_config = { in: where, name, ...(b.auth_config?.prefix?.trim() ? { prefix: String(b.auth_config.prefix).trim().slice(0, 40) } : {}) };
   }
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(b.headers ?? {})) {
     if (!/^[A-Za-z0-9-_]+$/.test(k) || (RESERVED_HEADERS.has(k.toLowerCase()) && !['accept', 'user-agent'].includes(k.toLowerCase())) || !/^[\x20-\x7e]{0,1000}$/.test(String(v)))
-      throw new UserError(`Header "${k}" tidak sah.`);
+      throw new UserError(`Header "${k}" is not valid.`);
     headers[k.toLowerCase()] = String(v);
   }
   const secret = typeof b.secret === 'string' ? b.secret.trim() : '';
-  if (secret.length > 8000 || /[^\x20-\x7e]/.test(secret) && auth_type !== 'basic') throw new UserError('Kredential mengandungi aksara yang tidak sah.');
+  if (secret.length > 8000 || /[^\x20-\x7e]/.test(secret) && auth_type !== 'basic') throw new UserError('Credential contains invalid characters.');
   if (old?.secret_enc && !secret && auth_type !== 'none') {
-    if (new URL(old.base_url).origin !== url.origin) throw new UserError('Hos API bertukar. Masukkan semula kredential untuk hos baharu.');
-    if (old.auth_type !== auth_type) throw new UserError('Jenis pengesahan bertukar. Masukkan kredential baharu.');
+    if (new URL(old.base_url).origin !== url.origin) throw new UserError('The API host changed. Enter the credential again for the new host.');
+    if (old.auth_type !== auth_type) throw new UserError('The authentication type changed. Enter a new credential.');
   }
-  return { name: text(b.name, 'Nama sistem', 80), description: String(b.description ?? '').trim().slice(0, 2000), base_url, auth_type, auth_config, headers, secret };
+  return { name: text(b.name, 'System name', 80), description: String(b.description ?? '').trim().slice(0, 2000), base_url, auth_type, auth_config, headers, secret };
 }
 
 async function insertTools(c: { query: (s: string, p: unknown[]) => Promise<any> }, systemId: string, defs: ToolDef[]) {
@@ -136,9 +136,9 @@ async function insertTools(c: { query: (s: string, p: unknown[]) => Promise<any>
 }
 const parseTools = (v: unknown): ToolDef[] => {
   if (!Array.isArray(v)) return [];
-  if (v.length > 500) throw new UserError('Maksimum 500 endpoint setiap kali import.');
+  if (v.length > 500) throw new UserError('You can import up to 500 endpoints at a time.');
   const defs = v.map(parseTool);
-  if (new Set(defs.map((d) => d.name)).size !== defs.length) throw new UserError('Ada nama tool yang berulang.');
+  if (new Set(defs.map((d) => d.name)).size !== defs.length) throw new UserError('Some tool names are repeated.');
   return defs;
 };
 
@@ -167,21 +167,21 @@ api.post('/import/preview', requireAdmin, async (req, res) => {
   let content = String(req.body?.content ?? '');
   if (url) {
     const r = await outbound(checkUrl(url), {}, 10 * 1024 * 1024);
-    if (r.status !== 200) throw new UserError(`Tidak dapat ambil fail: HTTP ${r.status}.`);
-    if (r.truncated) throw new UserError('Fail melebihi 10 MB.');
+    if (r.status !== 200) throw new UserError(`Could not fetch the file: HTTP ${r.status}.`);
+    if (r.truncated) throw new UserError('File is larger than 10 MB.');
     content = r.body.toString('utf8');
   }
-  if (!content.trim()) throw new UserError('Masukkan URL, fail atau arahan cURL.');
+  if (!content.trim()) throw new UserError('Enter a URL, a file or a cURL command.');
   const result = importText(content, url || undefined);
-  if (!result.tools.length) throw new UserError(['Tiada endpoint yang boleh diimport.', ...result.warnings].join(' '));
+  if (!result.tools.length) throw new UserError(['No endpoints could be imported.', ...result.warnings].join(' '));
   res.json(result);
 });
 
 api.post('/systems', requireAdmin, async (req, res) => {
   const s = parseSystem(req.body ?? {}), defs = parseTools(req.body.tools), id = randomUUID();
-  const base = snake(s.name).replace(/_/g, '-').slice(0, 40) || 'sistem';
+  const base = snake(s.name).replace(/_/g, '-').slice(0, 40) || 'system';
   const slug = await tx(async (c) => {
-    // Slug unik untuk seluruh server, bukan setiap syarikat, sebab ia sebahagian daripada URL.
+    // Slugs are unique across the server, not per company, because they are part of the URL.
     await c.query('select pg_advisory_xact_lock(727403)');
     let slug = base;
     for (let i = 2; (await c.query('select 1 from systems where slug=$1', [slug])).rowCount; i++) slug = `${base}-${i}`;
@@ -213,11 +213,11 @@ api.delete('/systems/:id', requireAdmin, async (req, res) => {
 
 api.post('/systems/:id/import', requireAdmin, async (req, res) => {
   const s = await getSystem(res, req.params.id), defs = parseTools(req.body?.tools);
-  if (!defs.length) throw new UserError('Pilih sekurang-kurangnya satu endpoint.');
+  if (!defs.length) throw new UserError('Select at least one endpoint.');
   await tx((c) => insertTools(c, s.id, defs));
   res.json({ ok: true });
 });
-const clash = (e: any): never => { throw e?.code === '23505' ? new UserError('Nama tool ini sudah digunakan dalam sistem ini.') : e; };
+const clash = (e: any): never => { throw e?.code === '23505' ? new UserError('This tool name is already used in this system.') : e; };
 api.post('/systems/:id/tools', requireAdmin, async (req, res) => {
   const s = await getSystem(res, req.params.id), t = parseTool(req.body);
   const row = await one(`insert into tools (system_id, name, description, method, path, access, params, body_type, enabled) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
@@ -227,7 +227,7 @@ api.post('/systems/:id/tools', requireAdmin, async (req, res) => {
 async function getTool(res: express.Response, systemId: unknown, id: unknown) {
   const system = await getSystem(res, systemId);
   const tool = (await q<ToolRow>('select * from tools where system_id=$1', [system.id])).find((t) => t.id === id);
-  if (!tool) throw new UserError('Tool tidak dijumpai.', 404);
+  if (!tool) throw new UserError('Tool not found.', 404);
   return { system, tool };
 }
 api.put('/systems/:id/tools/:tool', requireAdmin, async (req, res) => {
@@ -249,11 +249,11 @@ api.post('/systems/:id/tools-enabled', requireAdmin, async (req, res) => {
 api.post('/systems/:id/tools/:tool/run', requireAdmin, async (req, res) => {
   const { system, tool } = await getTool(res, req.params.id, req.params.tool);
   const args = req.body?.args;
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new UserError('Input mesti objek JSON.');
-  res.json(await callTool(system, tool, args, { userId: me(res).id, source: 'Ujian dashboard' }));
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new UserError('Input must be a JSON object.');
+  res.json(await callTool(system, tool, args, { userId: me(res).id, source: 'Dashboard test' }));
 });
 
-// ---------- Sambungan & token ----------
+// ---------- Connections & tokens ----------
 
 api.get('/connections', async (_req, res) => {
   const u = me(res);
@@ -264,7 +264,7 @@ api.get('/connections', async (_req, res) => {
 });
 api.post('/connections', async (req, res) => {
   const s = await getSystem(res, req.body?.system_id), days = [30, 90, 365].includes(req.body?.days) ? req.body.days : 90;
-  const name = text(req.body?.name, 'Nama token', 80), token = randomToken('mgw_');
+  const name = text(req.body?.name, 'Token name', 80), token = randomToken('mgw_');
   await tx(async (c) => {
     const conn = (await c.query('insert into connections (user_id, system_id, name, can_write) values ($1,$2,$3,$4) returning id', [me(res).id, s.id, name, !!req.body.can_write])).rows[0].id;
     await c.query(`insert into tokens (hash, connection_id, kind, expires_at) values ($1,$2,'access', now() + make_interval(days => $3))`, [sha256(token), conn, days]);
@@ -275,13 +275,13 @@ api.delete('/connections/:id', async (req, res) => {
   const u = me(res);
   const r = await q(`delete from connections c using users o where c.id::text=$1 and o.id = c.user_id and o.workspace_id=$2 and ($3='admin' or o.id=$4) returning c.id`,
     [req.params.id, u.workspace_id, u.role, u.id]);
-  if (!r.length) throw new UserError('Sambungan tidak dijumpai.', 404);
+  if (!r.length) throw new UserError('Connection not found.', 404);
   res.json({ ok: true });
 });
 
 // ---------- Log ----------
 
-/** Ringkasan 24 jam untuk carta; ahli hanya nampak panggilan sendiri. */
+/** 24-hour summary for the charts; members only see their own calls. */
 api.get('/stats', async (_req, res) => {
   const u = me(res), scope = `workspace_id=$1 and ($2='admin' or user_id=$3) and created_at > now() - interval '1 day'`, p = [u.workspace_id, u.role, u.id];
   const rows = await q<{ ago: number; ok: number; failed: number }>(`select floor(extract(epoch from now() - created_at) / 3600)::int ago, count(*) filter (where ok)::int ok, count(*) filter (where not ok)::int failed from audit_logs where ${scope} group by 1`, p);
@@ -298,27 +298,27 @@ api.get('/logs', async (req, res) => {
     order by l.id desc limit 50`, [u.workspace_id, u.role, u.id, before, req.query.system ? String(req.query.system) : null, req.query.failed === '1']));
 });
 
-// ---------- Pengguna ----------
+// ---------- Users ----------
 
 api.get('/users', requireAdmin, async (_req, res) => {
   res.json(await q(`select id, email, name, role, active, coalesce((select json_agg(system_id) from user_systems a where a.user_id = u.id), '[]') system_ids
     from users u where workspace_id=$1 order by name`, [me(res).workspace_id]));
 });
 async function saveUser(res: express.Response, b: any, id?: string) {
-  const u = me(res), name = text(b?.name, 'Nama', 80), role = b.role === 'admin' ? 'admin' : 'member', active = b.active !== false;
-  if (id === u.id && (role !== 'admin' || !active)) throw new UserError('Anda tidak boleh membuang akses admin sendiri.');
+  const u = me(res), name = text(b?.name, 'Name', 80), role = b.role === 'admin' ? 'admin' : 'member', active = b.active !== false;
+  if (id === u.id && (role !== 'admin' || !active)) throw new UserError('You cannot remove your own admin access.');
   const allowed = new Set((await accessibleSystems(u)).map((s) => s.id));
   const systems = (Array.isArray(b.system_ids) ? b.system_ids : []).filter((x: any) => allowed.has(x));
   const hash = !id || b.password ? await hashPassword(password(b.password)) : null;
   await tx(async (c) => {
     if (id) {
       const r = await c.query('update users set name=$3, role=$4, active=$5, password_hash=coalesce($6,password_hash) where id::text=$1 and workspace_id=$2', [id, u.workspace_id, name, role, active, hash]);
-      if (!r.rowCount) throw new UserError('Pengguna tidak dijumpai.', 404);
+      if (!r.rowCount) throw new UserError('User not found.', 404);
       if (!active || (hash && id !== u.id)) await c.query('delete from sessions where user_id=$1', [id]);
       if (!active) await c.query('delete from connections where user_id=$1', [id]);
     } else {
       id = (await c.query('insert into users (workspace_id, email, name, password_hash, role, active) values ($1,$2,$3,$4,$5,$6) returning id', [u.workspace_id, email(b.email), name, hash, role, active])
-        .catch((e) => { throw e.code === '23505' ? new UserError('E-mel ini sudah didaftarkan.') : e; })).rows[0].id;
+        .catch((e) => { throw e.code === '23505' ? new UserError('This email is already registered.') : e; })).rows[0].id;
     }
     await c.query('delete from user_systems where user_id=$1', [id]);
     await c.query('insert into user_systems select $1, unnest($2::uuid[])', [id, systems]);
@@ -326,4 +326,4 @@ async function saveUser(res: express.Response, b: any, id?: string) {
 }
 api.post('/users', requireAdmin, async (req, res) => { await saveUser(res, req.body); res.status(201).json({ ok: true }); });
 api.put('/users/:id', requireAdmin, async (req, res) => { await saveUser(res, req.body, String(req.params.id)); res.json({ ok: true }); });
-api.use((_req, _res) => { throw new UserError('Laluan tidak dijumpai.', 404); });
+api.use((_req, _res) => { throw new UserError('Route not found.', 404); });

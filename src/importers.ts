@@ -14,7 +14,7 @@ const KEEP = ['type', 'format', 'description', 'enum', 'const', 'default', 'titl
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
 
-/** Kumpul parameter dan beri setiap satu nama yang sah dan unik. */
+/** Collects parameters and gives each one a valid, unique name. */
 class ParamList {
   list: Param[] = [];
   private taken = new Set<string>();
@@ -35,7 +35,7 @@ const sampleSchema = (v: unknown): JsonSchema => {
 };
 const withExample = (v: unknown): JsonSchema => {
   const s = sampleSchema(v);
-  return v !== '' && v !== null && typeof v !== 'object' ? { ...s, description: `Contoh: ${String(v).slice(0, 100)}` } : s;
+  return v !== '' && v !== null && typeof v !== 'object' ? { ...s, description: `Example: ${String(v).slice(0, 100)}` } : s;
 };
 
 function bodyParams(params: ParamList, value: unknown) {
@@ -55,7 +55,7 @@ function openapi(doc: Record<string, any>, sourceUrl?: string): ImportResult {
 
   const follow = (node: any): any => {
     for (let i = 0; i < 20 && isObj(node) && typeof node.$ref === 'string'; i++) {
-      if (!node.$ref.startsWith('#/')) { warnings.add(`Rujukan luar "${node.$ref.slice(0, 80)}" diabaikan.`); return {}; }
+      if (!node.$ref.startsWith('#/')) { warnings.add(`External reference "${node.$ref.slice(0, 80)}" was ignored.`); return {}; }
       node = node.$ref.slice(2).split('/').reduce((n: any, k: string) => {
         const key = decodeURIComponent(k).replace(/~1/g, '/').replace(/~0/g, '~');
         return isObj(n) || Array.isArray(n) ? (n as any)[key] : undefined;
@@ -64,7 +64,7 @@ function openapi(doc: Record<string, any>, sourceUrl?: string): ImportResult {
     return node ?? {};
   };
 
-  // Salin skema ke bentuk JSON Schema ringkas. Bajet nod menghalang skema bersarang daripada meletup.
+  // Copy the schema into compact JSON Schema. A node budget stops nested schemas from exploding.
   const schema = (raw: any, budget: { n: number }, seen: string[] = []): JsonSchema => {
     if (budget.n-- <= 0 || seen.length > 12) return {};
     const ref = isObj(raw) ? raw.$ref : undefined;
@@ -157,12 +157,12 @@ function openapi(doc: Record<string, any>, sourceUrl?: string): ImportResult {
         else if (content['application/x-www-form-urlencoded']) { bodyType = 'form'; addBody(content['application/x-www-form-urlencoded'].schema ?? {}, !!rb.required); }
         else if (Object.keys(content).length) skip = true;
       }
-      if (skip) { warnings.add(`${label} dilangkau kerana perlu muat naik fail atau format yang belum disokong.`); continue; }
+      if (skip) { warnings.add(`${label} was skipped because it needs a file upload or an unsupported format.`); continue; }
 
       const description = [clip(op.summary, 300), clip(op.description, 1200)].filter((x, i, a) => x && a.indexOf(x) === i).join('\n\n');
       tools.push({
         name: uniqueName(snake(typeof op.operationId === 'string' ? op.operationId : '') || nameFrom(m, path), taken),
-        description: (op.deprecated ? '[Lapuk] ' : '') + (description || label),
+        description: (op.deprecated ? '[Deprecated] ' : '') + (description || label),
         method: m, path, access: accessOf(m), params: params.list, body_type: bodyType,
       });
     }
@@ -175,7 +175,7 @@ function openapi(doc: Record<string, any>, sourceUrl?: string): ImportResult {
   } else {
     const server = doc.servers?.[0];
     const url = String(server?.url ?? '/').replace(/\{([^}]+)\}/g, (_, k) => server?.variables?.[k]?.default ?? k);
-    try { baseUrl = new URL(url, sourceUrl).href; } catch { /* URL relatif tanpa sumber: admin isi sendiri */ }
+    try { baseUrl = new URL(url, sourceUrl).href; } catch { /* relative URL without a source: the admin fills it in */ }
   }
 
   const schemes = Object.values<any>((v2 ? doc.securityDefinitions : doc.components?.securitySchemes) ?? {}).map(follow);
@@ -187,7 +187,7 @@ function openapi(doc: Record<string, any>, sourceUrl?: string): ImportResult {
     if (auth) break;
   }
   if (!auth && schemes.some((s) => s.type === 'oauth2' || s.type === 'openIdConnect'))
-    warnings.add('API ini guna OAuth. Versi ini belum boleh ambil atau perbaharui token OAuth API; hanya token tetap (Bearer) disokong.');
+    warnings.add('This API uses OAuth. This version cannot obtain or refresh OAuth tokens for the API; only fixed (Bearer) tokens are supported.');
   return { name: clip(doc.info?.title, 80), baseUrl: baseUrl?.replace(/\/+$/, ''), auth, tools, warnings: [...warnings] };
 }
 
@@ -212,7 +212,7 @@ function postman(doc: Record<string, any>): ImportResult {
       const raw = expand(typeof req.url === 'string' ? req.url : req.url?.raw ?? '');
       const [beforeQuery = '', query = ''] = raw.split('#')[0]!.split('?');
       const m = beforeQuery.match(/^(\{\{[^}]+\}\}|(?:https?:\/\/)?[^/]+)(\/.*)?$/);
-      if (!m) { warnings.add(`"${clip(it.name, 60)}" dilangkau: URL tidak lengkap.`); continue; }
+      if (!m) { warnings.add(`"${clip(it.name, 60)}" was skipped: incomplete URL.`); continue; }
       bases.set(m[1]!, (bases.get(m[1]!) ?? 0) + 1);
 
       const params = new ParamList();
@@ -221,7 +221,7 @@ function postman(doc: Record<string, any>): ImportResult {
       for (const v of path.matchAll(/\{([^}]+)\}/g))
         params.add({ key: v[1]!, in: 'path', required: true, schema: { type: 'string', ...(clip((described.get(v[1]!) as any)?.description, 500) ? { description: clip((described.get(v[1]!) as any).description, 500) } : {}) } });
       const queries: any[] = Array.isArray(req.url?.query) ? req.url.query : [...new URLSearchParams(query)].map(([key, value]) => ({ key, value }));
-      for (const x of queries) if (x?.key) params.add({ key: x.key, in: 'query', required: false, schema: { type: 'string', description: clip(x.description, 500) || (x.value && !/\{\{/.test(x.value) ? `Contoh: ${String(x.value).slice(0, 100)}` : '') } });
+      for (const x of queries) if (x?.key) params.add({ key: x.key, in: 'query', required: false, schema: { type: 'string', description: clip(x.description, 500) || (x.value && !/\{\{/.test(x.value) ? `Example: ${String(x.value).slice(0, 100)}` : '') } });
 
       let bodyType: 'json' | 'form' = 'json';
       const body = req.body;
@@ -232,7 +232,7 @@ function postman(doc: Record<string, any>): ImportResult {
         } else if (body.mode === 'urlencoded') {
           bodyType = 'form';
           for (const x of body.urlencoded ?? []) if (x?.key) params.add({ key: x.key, in: 'body', required: false, schema: { type: 'string', description: clip(x.description, 500) } });
-        } else if (body.mode && body.mode !== 'raw') { warnings.add(`"${clip(it.name, 60)}" dilangkau: body jenis ${body.mode} belum disokong.`); continue; }
+        } else if (body.mode && body.mode !== 'raw') { warnings.add(`"${clip(it.name, 60)}" was skipped: body type ${body.mode} is not supported yet.`); continue; }
       }
       const d = req.description ?? it.description;
       tools.push({ name: uniqueName(snake(clip(it.name, 100)) || nameFrom(method, path), taken), description: [clip(it.name, 200), clip(typeof d === 'string' ? d : d?.content, 1200)].filter(Boolean).join('\n\n'), method, path, access: accessOf(method), params: params.list, body_type: bodyType });
@@ -241,7 +241,7 @@ function postman(doc: Record<string, any>): ImportResult {
   visit(doc.item, 0);
 
   const top = [...bases].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (bases.size > 1) warnings.add(`Collection ini guna ${bases.size} hos. Satu sistem hanya ada satu URL asas (${top}).`);
+  if (bases.size > 1) warnings.add(`This collection uses ${bases.size} hosts. A system has only one base URL (${top}).`);
   const baseUrl = top && !top.includes('{{') ? (/^https?:/.test(top) ? top : `https://${top}`) : undefined;
   const a = doc.auth;
   const get = (k: string) => (Array.isArray(a?.[a.type]) ? a[a.type].find((x: any) => x.key === k)?.value : a?.[a?.type]?.[k]);
@@ -253,7 +253,7 @@ function postman(doc: Record<string, any>): ImportResult {
 
 // ---------- cURL ----------
 
-/** Pecahkan arahan shell kepada perkataan. Tiada apa-apa dijalankan. */
+/** Splits a shell command into words. Nothing is ever executed. */
 export function shellWords(s: string): string[] {
   const out: string[] = [];
   let cur = '', open = false;
@@ -280,7 +280,7 @@ export function shellWords(s: string): string[] {
 
 function curl(text: string): ImportResult {
   const w = shellWords(text.trim());
-  if (w[0] !== 'curl') throw new UserError('Arahan mesti bermula dengan "curl".');
+  if (w[0] !== 'curl') throw new UserError('The command must start with "curl".');
   const warnings: string[] = [];
   let method = '', url = '', get = false, auth: ImportResult['auth'];
   const data: string[] = [], headers: [string, string][] = [];
@@ -299,15 +299,15 @@ function curl(text: string): ImportResult {
     else if (a === '-G' || a === '--get') get = true;
     else if (a === '--url') url = val();
     else if (a === '-I' || a === '--head') method = 'HEAD';
-    else if (a === '-F' || a === '--form') throw new UserError('cURL dengan muat naik fail (-F) belum disokong.');
+    else if (a === '-F' || a === '--form') throw new UserError('cURL commands that upload files (-F) are not supported yet.');
     else if (noValue.has(a)) continue;
     else if (a.startsWith('-')) { if (value === undefined && w[i + 1] && !w[i + 1]!.startsWith('-') && !/^https?:/.test(w[i + 1]!)) i++; }
     else url ||= a;
   }
   let u: URL;
-  try { u = new URL(/^https?:\/\//.test(url) ? url : `https://${url}`); } catch { throw new UserError('Tiada URL yang sah dalam arahan cURL.'); }
+  try { u = new URL(/^https?:\/\//.test(url) ? url : `https://${url}`); } catch { throw new UserError('The cURL command has no valid URL.'); }
   method ||= data.length && !get ? 'POST' : 'GET';
-  if (!METHODS.includes(method)) throw new UserError(`Method ${method} tidak disokong.`);
+  if (!METHODS.includes(method)) throw new UserError(`Method ${method} is not supported.`);
 
   const params = new ParamList();
   let bodyType: 'json' | 'form' = 'json';
@@ -331,7 +331,7 @@ function curl(text: string): ImportResult {
     try { bodyParams(params, JSON.parse(raw)); }
     catch { bodyType = 'form'; bodyParams(params, Object.fromEntries(new URLSearchParams(raw))); }
   }
-  if (auth) warnings.push('Kredential dalam cURL tidak disimpan. Masukkan di bahagian Pengesahan sistem.');
+  if (auth) warnings.push('Credentials in the cURL command were not saved. Enter them under Authentication.');
   const readable = nameFrom(method, finalPath);
   return { name: u.hostname, baseUrl: u.origin, auth, warnings, tools: [{ name: readable.slice(0, 64), description: `${method} ${finalPath}`, method, path: finalPath, access: accessOf(method), params: params.list, body_type: bodyType }] };
 }
@@ -340,10 +340,10 @@ export function importText(text: string, sourceUrl?: string): ImportResult {
   if (/^\s*curl\s/.test(text)) return curl(text);
   let doc: any;
   try { doc = JSON.parse(text); } catch {
-    try { doc = parseYaml(text, { maxAliasCount: 100 }); } catch { throw new UserError('Kandungan bukan JSON, YAML atau arahan cURL yang sah.'); }
+    try { doc = parseYaml(text, { maxAliasCount: 100 }); } catch { throw new UserError('The content is not valid JSON, YAML or a cURL command.'); }
   }
   if (isObj(doc) && (doc.openapi || doc.swagger) && isObj(doc.paths)) return openapi(doc, sourceUrl);
   if (isObj(doc) && Array.isArray(doc.item)) return postman(doc);
   if (isObj(doc?.collection) && Array.isArray(doc.collection.item)) return postman(doc.collection);
-  throw new UserError('Format tidak dikenali. Guna OpenAPI/Swagger, Postman collection v2 atau arahan cURL.');
+  throw new UserError('Unknown format. Use OpenAPI/Swagger, a Postman v2 collection or a cURL command.');
 }

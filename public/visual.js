@@ -1,7 +1,7 @@
-// Visual dan animasi: ikon, plug, pentas kabel, carta.
+// Visuals and motion: icons, plugs, the cable stage, charts.
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** h('div.kelas', { sifat }, ...anak). Teks sentiasa dimasukkan sebagai teks, bukan HTML. */
+/** h('div.class', { props }, ...children). Text is always inserted as text, never as HTML. */
 export function h(sel, props, ...kids) {
   const [tag, ...cls] = sel.split('.');
   const el = document.createElement(tag || 'div');
@@ -10,7 +10,7 @@ export function h(sel, props, ...kids) {
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'vars') for (const [n, x] of Object.entries(v)) el.style.setProperty(n, x); // CSP menyekat atribut style
+    else if (k === 'vars') for (const [n, x] of Object.entries(v)) el.style.setProperty(n, x); // CSP blocks the style attribute
     else if (['value', 'checked', 'disabled', 'required'].includes(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -34,7 +34,7 @@ const ICONS = {
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
-/** Plug berwarna: identiti visual setiap sistem. */
+/** A coloured plug: the visual identity of each system. */
 export const plug = (sys, cls = '', props = {}) => h(`span.plug.hue-${sys.hue ?? 0}${cls}`, { 'aria-hidden': 'true', ...props }, initials(sys.name));
 export const face = (name, i = 0) => h(`span.face.hue-${i % 6}`, { 'aria-hidden': 'true' }, initials(name));
 export const clientIcon = (name) => (/code|curl|cli/i.test(name) ? 'terminal' : /cursor/i.test(name) ? 'cursor' : 'chat');
@@ -43,7 +43,7 @@ export const hubMini = () => h('span.hub-mini', { 'aria-hidden': 'true' }, h('i'
 export const wire = (cls = '.live') => h(`i.wire${cls}`, { 'aria-hidden': 'true' });
 
 export function countUp(el, to) {
-  const f = new Intl.NumberFormat('ms-MY');
+  const f = new Intl.NumberFormat('en-MY');
   el.textContent = f.format(to);
   if (calm || to < 2) return el;
   const t0 = performance.now(), dur = 900;
@@ -52,7 +52,7 @@ export function countUp(el, to) {
   return el;
 }
 
-/** Percikan kecil bila sesuatu berjaya disambung. */
+/** A small burst when something connects. */
 export function burst(target) {
   if (calm || !target) return;
   const r = target.getBoundingClientRect(), layer = h('div.burst', { 'aria-hidden': 'true' });
@@ -68,8 +68,8 @@ export function burst(target) {
 }
 
 /**
- * Pentas: sistem di satu sisi, hab di tengah, aplikasi AI di sisi lain, disambung kabel.
- * Kedudukan ikut CSS grid; kabel dilukis semula bila saiz berubah, jadi susun atur mobile (menegak) turut betul.
+ * The stage: systems on one side, the hub in the middle, AI apps on the other, joined by cables.
+ * Positions come from the CSS grid; cables are redrawn on resize, so the vertical mobile layout works too.
  */
 export function stage({ systems, clients, calls, demo }) {
   const svg = s('svg', { class: 'cables', 'aria-hidden': 'true' });
@@ -77,7 +77,7 @@ export function stage({ systems, clients, calls, demo }) {
   const left = systems.map((x, i) => ({ el: node(`a.node${x.enabled === false ? '.off' : ''}`, { href: x.href, vars: { '--i': i } }, plug(x, x.enabled === false ? '.out' : ''), h('span.label', x.name)), x }));
   const right = clients.map((x, i) => ({ el: node(`a.node.client${x.ghost ? '.ghost' : ''}`, { href: x.href, vars: { '--i': i + systems.length } }, chip(x.name), h('span.label', x.name)), x }));
   const number = h('b');
-  const hub = h('div.hub', h('div.lights', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), calls === undefined ? h('strong', 'MCP Gateway') : [number, h('span', 'panggilan 24 jam')]);
+  const hub = h('div.hub', h('div.lights', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), calls === undefined ? h('strong', 'MCP Gateway') : [number, h('span', 'calls in 24 hours')]);
   if (calls !== undefined) countUp(number, calls);
   const root = h('div.stage', demo ? { 'aria-hidden': 'true' } : {}, svg, h('div.side', left.map((n) => n.el)), h('div.core', hub), h('div.side.right', right.map((n) => n.el)));
 
@@ -86,7 +86,7 @@ export function stage({ systems, clients, calls, demo }) {
     const box = root.getBoundingClientRect();
     if (!box.width) return;
     svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-    // offset* tidak terjejas oleh transform, jadi animasi masuk tidak mengganggu ukuran.
+    // offset* ignores transforms, so entrance animations do not disturb the measurements.
     const rel = (e) => { let l = 0, t = 0; for (let n = e; n && n !== root; n = n.offsetParent) { l += n.offsetLeft; t += n.offsetTop; } const w = e.offsetWidth, k = e.offsetHeight; return { l, r: l + w, t, b: t + k, cx: l + w / 2, cy: t + k / 2 }; };
     const H = rel(hub), vertical = getComputedStyle(root).getPropertyValue('--flow').trim() === 'down';
     const paths = [];
@@ -110,10 +110,10 @@ export function stage({ systems, clients, calls, demo }) {
   return root;
 }
 
-/** Bar kecil 24 jam pada kad sistem. */
+/** Small 24-hour bars on a system card. */
 export function spark(hours) {
   const max = Math.max(1, ...hours);
-  return h('div.spark', { role: 'img', 'aria-label': `${hours.reduce((a, b) => a + b, 0)} panggilan dalam 24 jam` }, hours.map((n, i) => h(`i${n ? '' : '.zero'}`, { vars: { '--v': n / max, '--i': i }, title: `${n} panggilan, ${23 - i} jam lepas` })));
+  return h('div.spark', { role: 'img', 'aria-label': `${hours.reduce((a, b) => a + b, 0)} calls in 24 hours` }, hours.map((n, i) => h(`i${n ? '' : '.zero'}`, { vars: { '--v': n / max, '--i': i }, title: `${n} calls, ${23 - i} hours ago` })));
 }
 export function meter(read, write, off) {
   const total = read + write + off;
@@ -126,13 +126,13 @@ export function ring(ok, total) {
 }
 export function hourChart(hours) {
   const max = Math.max(1, ...hours.map((x) => x.ok + x.failed)), now = new Date();
-  const label = (i) => new Date(now - (23 - i) * 3600e3).toLocaleTimeString('ms-MY', { hour: 'numeric' });
+  const label = (i) => new Date(now - (23 - i) * 3600e3).toLocaleTimeString('en-MY', { hour: 'numeric' });
   const tip = h('div.tip', { hidden: true });
   const plot = h('div.plot', hours.map((x, i) => {
-    const text = `${label(i)}: ${x.ok} berjaya, ${x.failed} gagal`;
+    const text = `${label(i)}: ${x.ok} succeeded, ${x.failed} failed`;
     const show = () => { tip.hidden = false; tip.textContent = text; tip.style.setProperty('--at', `${(i + .5) / 24 * 100}%`); };
     return h('button.bar', { type: 'button', 'aria-label': text, tabindex: x.ok + x.failed ? 0 : -1, onpointerenter: show, onfocus: show, onpointerleave: () => { tip.hidden = true; }, onblur: () => { tip.hidden = true; } },
       x.failed > 0 && h('i.failed', { vars: { '--v': x.failed / max, '--i': i } }), x.ok > 0 && h('i.good', { vars: { '--v': x.ok / max, '--i': i } }), !(x.ok + x.failed) && h('i.none'));
   }));
-  return h('div.chart', h('div.key', h('span', h('i.good'), 'Berjaya'), h('span', h('i.failed'), 'Gagal'), h('small', `Tertinggi: ${max === 1 && !hours.some((x) => x.ok + x.failed) ? 0 : max} sejam`)), h('div.frame', plot, tip), h('div.axis', { 'aria-hidden': 'true' }, [0, 8, 16, 23].map((i) => h('span', i === 23 ? 'Sekarang' : label(i)))));
+  return h('div.chart', h('div.key', h('span', h('i.good'), 'Success'), h('span', h('i.failed'), 'Failed'), h('small', `Peak: ${max === 1 && !hours.some((x) => x.ok + x.failed) ? 0 : max} per hour`)), h('div.frame', plot, tip), h('div.axis', { 'aria-hidden': 'true' }, [0, 8, 16, 23].map((i) => h('span', i === 23 ? 'Now' : label(i)))));
 }

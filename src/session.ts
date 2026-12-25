@@ -8,7 +8,7 @@ export interface User { id: string; workspace_id: string; email: string; name: s
 
 const COOKIE = config.secureCookies ? '__Host-mcpgw' : 'mcpgw';
 const DAYS = 14;
-// Lax diperlukan: client MCP membuka /authorize dari laman lain.
+// Lax is required: MCP clients open /authorize from another site.
 const cookieOpts = { httpOnly: true, secure: config.secureCookies, sameSite: 'lax' as const, path: '/' };
 const readCookie = (req: Request) =>
   req.headers.cookie?.split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
@@ -31,12 +31,12 @@ export async function currentUser(req: Request): Promise<User | undefined> {
 
 export const requireUser = async (req: Request, res: Response, next: NextFunction) => {
   const user = await currentUser(req);
-  if (!user) throw new UserError('Sila log masuk.', 401);
-  if (req.method !== 'GET' && !safeEqual(String(req.headers['x-csrf-token'] ?? ''), user.csrf)) throw new UserError('Sesi tidak sah. Muat semula halaman.', 403);
+  if (!user) throw new UserError('Please log in.', 401);
+  if (req.method !== 'GET' && !safeEqual(String(req.headers['x-csrf-token'] ?? ''), user.csrf)) throw new UserError('Invalid session. Reload the page.', 403);
   res.locals.user = user;
   next();
 };
 export const requireAdmin = (_req: Request, res: Response, next: NextFunction) => {
-  if ((res.locals.user as User).role !== 'admin') throw new UserError('Hanya admin boleh buat tindakan ini.', 403);
+  if ((res.locals.user as User).role !== 'admin') throw new UserError('Only admins can do this.', 403);
   next();
 };

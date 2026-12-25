@@ -1,52 +1,230 @@
 # MCP Gateway
 
-Tukar mana-mana API HTTP kepada server MCP, supaya sistem yang tiada MCP boleh digunakan dalam Claude, ChatGPT, Cursor dan client MCP lain.
+**Turn any HTTP API into an MCP server.** Many systems have an API but no MCP support, so they cannot be used from Claude, ChatGPT, Cursor and other AI apps. MCP Gateway sits in between: import the API once, choose which endpoints the AI may use, and get an MCP URL that works in any compatible client. The original system does not need to change.
 
+![Live map: systems on the left, the gateway in the middle, AI apps on the right](docs/images/live-map.gif)
+
+*All names and figures in these screenshots are sample data.*
+
+## Contents
+
+- [What it does](#what-it-does)
+- [How it works](#how-it-works)
+- [A tour of the system](#a-tour-of-the-system)
+- [Install with Docker](#install-with-docker)
+- [Connect an AI app](#connect-an-ai-app)
+- [Configuration](#configuration)
+- [Security](#security)
+- [Limits of this version](#limits-of-this-version)
+- [Development](#development)
+
+## What it does
+
+| Area | Features |
+|---|---|
+| **Import** | OpenAPI 3, Swagger 2 and Postman v2 collections (by URL or file), a pasted cURL command, or manual entry |
+| **Tools** | Each endpoint becomes one MCP tool. Rename it, describe it for the AI, set fixed values, test it and switch it on or off |
+| **API authentication** | API key (header or query), fixed Bearer token, or username and password (Basic), plus extra headers |
+| **Clients** | One MCP URL per system over Streamable HTTP, with OAuth login. Personal tokens for apps without OAuth |
+| **Access control** | Admin and member roles, access per system, and separate read and write permission |
+| **Monitoring** | 24-hour charts, success rate, most used tools and a call log you can filter by system or failures |
+| **Interface** | Animated dashboard for desktop, tablet and mobile from 320px. Respects the "reduce motion" setting |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Claude] --> G
+  B[ChatGPT] --> G
+  C[Cursor and others] --> G
+  G{{MCP Gateway}} --> X[Warehouse API]
+  G --> Y[CRM API]
+  G --> Z[Invoicing API]
+  G --- D[(PostgreSQL)]
 ```
-Claude / ChatGPT / Cursor  →  MCP Gateway  →  API sistem A, B, C
-```
 
-## Pasang dengan Docker
+When the AI uses a tool:
 
-Perlu: server dengan Docker, dan satu subdomain (contoh `mcp.domain-anda.com`) yang menghala ke server itu.
+1. The client calls the MCP URL of the system with its own access token.
+2. The gateway checks the token, the user, their access to that system, and whether the tool is allowed.
+3. It validates the input, builds the HTTP request and adds the stored API credential. The AI never sees the credential.
+4. It calls the API, removes the credential from the response if the API echoed it, and shortens very large responses.
+5. It returns the result to the AI and records the call in the log.
+
+### Roles
+
+| | Admin | Member |
+|---|---|---|
+| Add and edit systems, tools and credentials | Yes | No |
+| Manage users | Yes | No |
+| Connect AI apps | All systems | Assigned systems only |
+| See the call log | Everyone's calls | Own calls only |
+
+## A tour of the system
+
+### Log in
+
+The first visit asks for a setup code from the server log and creates the admin account. After that, users log in here.
+
+![Login page](docs/images/login.png)
+
+### Systems
+
+The live map shows which systems are plugged in and which AI apps are connected. Every system has its own colour, tool count and 24-hour activity.
+
+![Systems page](docs/images/systems.png)
+
+### Add a system
+
+Three steps: choose a source, pick endpoints, then enter the base URL and credential. `GET` endpoints are preselected. A short list of tools works best, because too many can confuse the AI.
+
+![Choosing endpoints while adding a system](docs/images/add-system.png)
+
+### Tools
+
+Read tools are on from the start. Write tools stay off until an admin turns them on.
+
+![Tools of one system](docs/images/tools.png)
+
+Any tool can be tested against the real API before the AI uses it. The cable turns green on success and red on failure.
+
+![Testing a tool](docs/images/test-tool.png)
+
+### Connect
+
+Each system has its own MCP URL, with steps for Claude, Claude Code, ChatGPT, Cursor and others.
+
+![Connect tab](docs/images/connect.png)
+
+The user then approves the app and chooses **Read only** or **Read and write**.
+
+![Approval page for a new connection](docs/images/consent.png)
+
+### Connections
+
+See every connected app and disconnect it at any time. Access stops immediately.
+
+![Connections page](docs/images/connections.png)
+
+### Log
+
+Call volume, success rate, typical response time and most used tools, followed by the details of each call.
+
+![Log page](docs/images/log.png)
+
+### Users
+
+Add staff and choose which systems each person can use.
+
+![Users page](docs/images/users.png)
+
+### Tablet and mobile
+
+Pop-ups become panels: from the right on tablets, from the bottom on phones.
+
+![Tablet and mobile layouts, with panels open](docs/images/responsive.png)
+
+## Install with Docker
+
+You need a server with Docker, and a subdomain (for example `mcp.example.com`) that points to it with ports 80 and 443 open.
 
 ```bash
-cp .env.example .env      # isi PUBLIC_URL, ENCRYPTION_KEY dan POSTGRES_PASSWORD
+git clone https://github.com/mustarishafiq/mcp-gateway
+cd mcp-gateway
+cp .env.example .env          # set PUBLIC_URL, ENCRYPTION_KEY and POSTGRES_PASSWORD
 docker compose up -d --build
-docker compose logs gateway   # salin kod persediaan
+docker compose logs gateway   # copy the setup code
 ```
 
-Buka `PUBLIC_URL`, masukkan kod persediaan dan cipta akaun admin. Caddy dalam `compose.yml` menguruskan sijil HTTPS. Jika server sudah ada reverse proxy, buang servis `caddy` dan halakan proxy ke port 3000 gateway.
+Open `PUBLIC_URL`, enter the setup code and create the admin account.
 
-**Simpan salinan `ENCRYPTION_KEY`.** Tanpanya, kredential API dalam database atau backup tidak boleh dibaca semula.
+Caddy, included in `compose.yml`, handles the HTTPS certificate. If the server already has a reverse proxy, remove the `caddy` service and point your proxy to port 3000 of the gateway.
 
-## Guna
+> **Keep a copy of `ENCRYPTION_KEY`.** Without it, the API credentials in the database or in a backup cannot be read again.
 
-1. **Tambah sistem:** beri URL/fail OpenAPI, Swagger atau Postman, tampal satu cURL, atau isi manual.
-2. **Pilih endpoint.** Kekalkan sekitar 10–20 yang benar-benar perlu, dan baiki penerangannya. Tool baca terus hidup; tool ubah bermula mati.
-3. **Uji** tool dalam dashboard.
-4. Buka tab **Sambung**, salin URL MCP dan masukkan ke dalam Claude atau aplikasi lain.
-5. Untuk staff: tambah **Pengguna** dan pilih sistem yang boleh digunakan.
+**Update**
 
-## Keselamatan
+```bash
+git pull && docker compose up -d --build
+```
 
-- Kredential API disimpan dengan AES-256-GCM, tidak dipaparkan semula, dan ditapis daripada jawapan API sebelum sampai ke AI.
-- Login client guna OAuth 2.1 dengan PKCE. Setiap token sah untuk satu sistem dan satu pengguna sahaja; akses ditarik balik serta-merta.
-- Tool ubah perlukan dua kebenaran: dihidupkan oleh admin, dan pengguna memilih "Baca dan ubah" semasa menyambung.
-- Alamat dalaman (LAN, localhost, metadata cloud) disekat. Benarkan hos tertentu melalui `ALLOWED_PRIVATE_HOSTS`.
-- Log menyimpan input setiap panggilan selama 90 hari (`LOG_RETENTION_DAYS`). Medan seperti `password` dan `token` ditapis, tetapi data peribadi lain dalam input kekal dalam log.
+**Back up the database**
 
-## Had versi ini
+```bash
+docker compose exec -T db pg_dump -U gateway gateway > backup.sql
+```
 
-- Kredential API: API key, Bearer token tetap, dan Basic. OAuth ke API third party dan request signature (HMAC) belum disokong.
-- Muat naik fail (multipart), GraphQL khusus, SOAP dan WebSocket belum disokong.
-- Had kadar disimpan dalam memori, jadi jalankan satu instance gateway sahaja.
-- Data sudah diasingkan mengikut syarikat (`workspace_id`), tetapi belum ada pendaftaran syarikat kedua, bil atau reset kata laluan melalui e-mel.
+## Connect an AI app
 
-## Pembangunan
+Open a system, choose the **Connect** tab and copy its MCP URL: `https://mcp.example.com/mcp/<system>`.
+
+| App | Steps |
+|---|---|
+| **Claude** | Settings → Connectors → Add custom connector → paste the URL → Connect |
+| **Claude Code** | `claude mcp add --transport http <name> <url>`, then type `/mcp` to log in |
+| **ChatGPT** | Turn on Developer mode, add an MCP app or connector, paste the URL and choose OAuth |
+| **Cursor and others** | Add the URL to the MCP configuration of the app |
+
+For an app without OAuth, create a token under **Connections** and send it as `Authorization: Bearer <token>`.
+
+## Configuration
+
+Set these in `.env`.
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `PUBLIC_URL` | Yes | | Public address of the gateway. HTTPS, except on localhost |
+| `ENCRYPTION_KEY` | Yes | | 32 bytes in base64. Encrypts API credentials |
+| `POSTGRES_PASSWORD` | Yes (Docker) | | Password of the bundled database |
+| `DATABASE_URL` | Without Docker | Set by `compose.yml` | PostgreSQL connection string |
+| `ALLOWED_PRIVATE_HOSTS` | No | None | Internal hosts the gateway may call, separated by commas |
+| `LOG_RETENTION_DAYS` | No | `90` | Days to keep call logs |
+| `MAX_RESULT_CHARS` | No | `60000` | Longest API response passed to the AI |
+| `REQUEST_TIMEOUT_MS` | No | `30000` | Time limit for each API call |
+| `OUTBOUND_PROXY` | No | None | Proxy for outgoing API calls |
+| `TRUST_PROXY` | No | `0` (`1` in `compose.yml`) | Number of reverse proxies in front of the gateway |
+| `PORT` | No | `3000` | Port the gateway listens on |
+
+## Security
+
+- **Credentials** are encrypted with AES-256-GCM, never shown again in the dashboard, and filtered out of API responses before they reach the AI.
+- **Client login** uses OAuth 2.1 with PKCE. A token works for one user and one system. Access tokens last one hour and refresh tokens rotate.
+- **Write tools need two permissions:** an admin turns the tool on, and the user chooses "Read and write" when connecting.
+- **Internal addresses** (LAN, localhost, cloud metadata) are blocked, unless listed in `ALLOWED_PRIVATE_HOSTS`.
+- **Rate limits** cover login attempts, client registration and MCP calls (120 per minute for each connection).
+- **Logs contain the input of each call.** Fields such as `password` and `token` are masked, but other personal data stays in the log until it expires.
+
+Never commit `.env`. It is already in `.gitignore`.
+
+## Limits of this version
+
+- API authentication by OAuth and by request signature (HMAC) is not supported yet.
+- File uploads (multipart), SOAP, WebSocket and dedicated GraphQL support are not included.
+- Rate limits are kept in memory, so run a single gateway instance.
+- Data is separated by company (`workspace_id`), but there is no sign-up for a second company, billing or password reset by email yet.
+
+## Development
+
+Node.js 22 or newer, TypeScript, Express 5, PostgreSQL 16 and the official MCP SDK. The dashboard is plain JavaScript and CSS with no build step.
 
 ```bash
 npm install
-npm run dev     # baca .env; perlu juga DATABASE_URL
-TEST_DATABASE_URL=postgres://.../db_ujian npm test   # AMARAN: mengosongkan database ujian itu
+cp .env.example .env   # for local use: PUBLIC_URL=http://localhost:3000, and add DATABASE_URL
+npm run dev
 ```
+
+```bash
+# WARNING: this empties the test database
+TEST_DATABASE_URL=postgres://user:password@localhost:5432/gateway_test npm test
+```
+
+| Path | Contents |
+|---|---|
+| `src/importers.ts` | Reads OpenAPI, Swagger, Postman and cURL |
+| `src/tools.ts`, `src/execute.ts` | Tool validation, and running a tool against the API |
+| `src/mcp.ts`, `src/oauth.ts` | MCP endpoint, and OAuth for clients |
+| `src/outbound.ts` | Outgoing requests and blocking of internal addresses |
+| `src/api.ts`, `src/session.ts` | Dashboard API and login sessions |
+| `src/db.ts` | Database schema and migrations |
+| `public/` | Dashboard |
+| `test/` | Importer tests and end-to-end gateway tests |

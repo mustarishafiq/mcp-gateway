@@ -2,7 +2,7 @@ import pg from 'pg';
 import { config } from './config.js';
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
-pool.on('error', (e) => console.error('Sambungan pangkalan data terputus:', e.message));
+pool.on('error', (e) => console.error('Database connection lost:', e.message));
 
 export async function q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
   return (await pool.query(sql, params)).rows as T[];
@@ -25,7 +25,7 @@ export async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   }
 }
 
-// Setiap entri dijalankan sekali, ikut turutan. Tambah entri baharu; jangan ubah yang lama.
+// Each entry runs once, in order. Add new entries; never change old ones.
 const migrations = [
   `
   create table workspaces (
@@ -100,7 +100,7 @@ const migrations = [
     can_write boolean not null,
     expires_at timestamptz not null
   );
-  -- Satu connection = satu client yang disambung oleh seorang pengguna ke satu sistem.
+  -- One connection = one client that one user connected to one system.
   create table connections (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references users on delete cascade,

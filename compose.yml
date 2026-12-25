@@ -6,7 +6,7 @@ services:
     environment:
       PORT: 3000
       TRUST_PROXY: 1
-      DATABASE_URL: postgres://gateway:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD dalam .env}@db:5432/gateway
+      DATABASE_URL: postgres://gateway:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/gateway
     depends_on:
       db: { condition: service_healthy }
     expose: ["3000"]
@@ -24,7 +24,7 @@ services:
       interval: 5s
       retries: 10
 
-  # HTTPS automatik. Buang bahagian ini jika anda sudah ada Nginx/Traefik sendiri.
+  # Automatic HTTPS. Remove this service if you already run Nginx or Traefik.
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

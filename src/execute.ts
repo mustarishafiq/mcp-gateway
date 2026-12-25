@@ -9,7 +9,7 @@ export interface SystemRow {
   id: string; workspace_id: string; slug: string; name: string; description: string; base_url: string;
   auth_type: 'none' | 'api_key' | 'bearer' | 'basic'; auth_config: Record<string, string>; secret_enc: string | null;
   headers: Record<string, string>; enabled: boolean;
-  /** Giliran warna dalam dashboard; ikut turutan sistem dicipta. */
+  /** Dashboard colour slot; follows the order systems were created. */
   hue?: number;
 }
 export type ToolRow = ToolDef & { id: string; system_id: string; enabled: boolean };
@@ -20,22 +20,22 @@ const scalar = (v: unknown) => (v !== null && typeof v === 'object' ? JSON.strin
 export function buildRequest(system: SystemRow, secret: string, tool: ToolDef, args: Record<string, unknown>) {
   const visible = new Set(tool.params.filter((p) => p.fixed === undefined).map((p) => p.name));
   const unknown = Object.keys(args).filter((k) => !visible.has(k));
-  if (unknown.length) throw new UserError(`Parameter tidak dikenali: ${unknown.join(', ')}. Yang dibenarkan: ${[...visible].join(', ') || '(tiada)'}.`);
+  if (unknown.length) throw new UserError(`Unknown parameters: ${unknown.join(', ')}. Allowed: ${[...visible].join(', ') || '(none)'}.`);
   const value = (p: Param) => (p.fixed !== undefined ? p.fixed : args[p.name]);
   const missing = tool.params.filter((p) => p.required && value(p) === undefined).map((p) => p.name);
-  if (missing.length) throw new UserError(`Parameter wajib belum diberi: ${missing.join(', ')}.`);
+  if (missing.length) throw new UserError(`Missing required parameters: ${missing.join(', ')}.`);
 
   const base = new URL(system.base_url);
   const basePath = base.pathname.replace(/\/+$/, '');
   const path = tool.path.replace(/\{([^{}]+)\}/g, (_, key) => {
     const p = tool.params.find((x) => x.in === 'path' && x.key === key)!;
     const s = scalar(value(p));
-    // "." dan ".." akan dinormalkan oleh URL dan boleh membawa permintaan ke endpoint lain.
-    if (!s || /^\.{1,2}$/.test(s)) throw new UserError(`Nilai "${p.name}" tidak sah untuk path.`);
+    // "." and ".." are normalised by URL and could steer the request to another endpoint.
+    if (!s || /^\.{1,2}$/.test(s)) throw new UserError(`Value of "${p.name}" is not valid in a path.`);
     return encodeURIComponent(s);
   });
   const url = new URL(base.origin + basePath + path);
-  if (url.origin !== base.origin || !url.pathname.startsWith(`${basePath}/`)) throw new UserError('Path berada di luar URL asas sistem.');
+  if (url.origin !== base.origin || !url.pathname.startsWith(`${basePath}/`)) throw new UserError('The path is outside the base URL of the system.');
 
   const headers: Record<string, string> = { accept: 'application/json, text/*;q=0.9, */*;q=0.5', 'user-agent': 'mcp-gateway', ...system.headers };
   const body: Record<string, unknown> = {};
@@ -48,7 +48,7 @@ export function buildRequest(system: SystemRow, secret: string, tool: ToolDef, a
       else if (v !== null) url.searchParams.set(p.key, Array.isArray(v) ? v.map(scalar).join(',') : scalar(v));
     } else if (p.in === 'header') {
       const s = scalar(v);
-      if (/[^\t\x20-\x7e\x80-\xff]/.test(s)) throw new UserError(`Nilai "${p.name}" tidak sah untuk header.`);
+      if (/[^\t\x20-\x7e\x80-\xff]/.test(s)) throw new UserError(`Value of "${p.name}" is not valid in a header.`);
       headers[p.key.toLowerCase()] = s;
     } else if (p.in === 'body') body[p.key] = v;
     else root = v;
@@ -65,7 +65,7 @@ export function buildRequest(system: SystemRow, secret: string, tool: ToolDef, a
     } else { bodyText = JSON.stringify(payload); headers['content-type'] = 'application/json'; }
   }
 
-  // Kredential dimasukkan paling akhir supaya tiada parameter dapat menggantikannya.
+  // Credentials go in last so that no parameter can override them.
   const c = system.auth_config;
   if (system.auth_type === 'bearer') headers.authorization = `Bearer ${secret}`;
   if (system.auth_type === 'basic') headers.authorization = `Basic ${Buffer.from(`${c.username ?? ''}:${secret}`).toString('base64')}`;
@@ -96,28 +96,28 @@ export async function callTool(system: SystemRow, tool: ToolRow, args: Record<st
   let clean = (s: string) => s;
   try {
     const secret = system.secret_enc ? decrypt(system.secret_enc, system.id) : '';
-    if (system.auth_type !== 'none' && !secret) throw new UserError('Kredential API untuk sistem ini belum diisi.');
+    if (system.auth_type !== 'none' && !secret) throw new UserError('The API credential for this system has not been set.');
     clean = redactor(system, secret);
     const { url, ...init } = buildRequest(system, secret, tool, args);
     const res = await outbound(url, init, 5 * 1024 * 1024);
     const ok = res.status >= 200 && res.status < 300;
     const type = res.contentType.split(';')[0]!.trim().toLowerCase();
     if (ok && /^image\/(png|jpeg|gif|webp)$/.test(type) && !res.truncated && res.body.length < 1024 * 1024) {
-      result = { ok, status: res.status, text: `Imej ${type}, ${res.body.length} bait.`, image: { data: res.body.toString('base64'), mimeType: type } };
+      result = { ok, status: res.status, text: `Image ${type}, ${res.body.length} bytes.`, image: { data: res.body.toString('base64'), mimeType: type } };
     } else if (type && !/^text\/|json|xml|javascript|x-www-form-urlencoded|yaml/.test(type)) {
-      result = { ok, status: res.status, text: `API memulangkan fail ${type} (${res.body.length} bait) yang tidak dapat dipaparkan sebagai teks.` };
+      result = { ok, status: res.status, text: `The API returned a file of type ${type} (${res.body.length} bytes) that cannot be shown as text.` };
     } else {
       let text = res.body.toString('utf8');
-      if (!res.truncated) try { text = JSON.stringify(JSON.parse(text)); } catch { /* bukan JSON */ }
+      if (!res.truncated) try { text = JSON.stringify(JSON.parse(text)); } catch { /* not JSON */ }
       text = clean(text);
       const max = config.maxResultChars;
       if (text.length > max || res.truncated)
-        text = `${text.slice(0, max)}\n\n[Dipotong: jawapan terlalu besar. Guna penapis, had atau halaman yang lebih kecil.]`;
-      result = { ok, status: res.status, text: ok ? text || `Berjaya (HTTP ${res.status}, tiada kandungan).` : `API memulangkan ralat HTTP ${res.status}.\n${text}`.trim() };
+        text = `${text.slice(0, max)}\n\n[Truncated: the response is too large. Use filters, a limit or a smaller page.]`;
+      result = { ok, status: res.status, text: ok ? text || `Success (HTTP ${res.status}, no content).` : `The API returned HTTP error ${res.status}.\n${text}`.trim() };
     }
   } catch (e) {
-    if (!(e instanceof UserError)) console.error('Ralat semasa menjalankan tool:', e instanceof Error ? clean(e.message) : e);
-    result = { ok: false, status: null, text: e instanceof UserError ? clean(e.message) : 'Ralat dalaman gateway. Semak log server.' };
+    if (!(e instanceof UserError)) console.error('Error while running a tool:', e instanceof Error ? clean(e.message) : e);
+    result = { ok: false, status: null, text: e instanceof UserError ? clean(e.message) : 'Internal gateway error. Check the server log.' };
   }
   await q(
     `insert into audit_logs (workspace_id, system_id, user_id, system_name, tool_name, source, access, request, args, status, ok, error, duration_ms)

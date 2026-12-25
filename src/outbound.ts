@@ -5,16 +5,16 @@ import { Agent, ProxyAgent, fetch, type Dispatcher } from 'undici';
 import { config } from './config.js';
 import { UserError } from './errors.js';
 
-/** Hanya alamat internet awam dibenarkan; halang loopback, LAN, link-local (metadata cloud) dan lain-lain. */
+/** Only public internet addresses are allowed; blocks loopback, LAN, link-local (cloud metadata) and the rest. */
 export function isPublicAddress(ip: string): boolean {
   try { return ipaddr.process(ip).range() === 'unicast'; } catch { return false; }
 }
 
 const bare = (hostname: string) => hostname.replace(/^\[|\]$/g, '').toLowerCase();
 const blocked = (host: string) =>
-  new UserError(`Hos "${host}" ialah alamat dalaman dan disekat. Jika memang perlu, tambah dalam ALLOWED_PRIVATE_HOSTS pada server.`);
+  new UserError(`Host "${host}" is an internal address and is blocked. If you really need it, add it to ALLOWED_PRIVATE_HOSTS on the server.`);
 
-// Semakan dibuat semasa sambungan dibuka, jadi DNS yang bertukar selepas semakan (rebinding) tak dapat lepas.
+// Checked while the connection is opened, so DNS that changes after a check (rebinding) cannot slip through.
 const guardedAgent = new Agent({
   connect: {
     lookup(hostname, options, cb: any) {
@@ -33,9 +33,9 @@ const dispatcher: Dispatcher = config.outboundProxy ? new ProxyAgent(config.outb
 
 export function checkUrl(raw: string): URL {
   let url: URL;
-  try { url = new URL(raw); } catch { throw new UserError('URL tidak sah. Contoh: https://api.contoh.com/v1'); }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new UserError('URL mesti bermula dengan https:// atau http://');
-  if (url.username || url.password) throw new UserError('Jangan letak kata laluan dalam URL. Guna bahagian Pengesahan.');
+  try { url = new URL(raw); } catch { throw new UserError('URL is not valid. Example: https://api.example.com/v1'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new UserError('URL must start with https:// or http://');
+  if (url.username || url.password) throw new UserError('Do not put a password in the URL. Use the Authentication section.');
   const host = bare(url.hostname);
   if (!config.privateHosts.has(host) && ((isIP(host) && !isPublicAddress(host)) || host === 'localhost' || host.endsWith('.localhost')))
     throw blocked(host);
@@ -59,9 +59,9 @@ export async function outbound(
       if (res.status >= 300 && res.status < 400 && res.status !== 304 && location) {
         await res.body?.cancel();
         const next = checkUrl(new URL(location, url).href);
-        // Kredential tak boleh ikut ke hos lain, dan permintaan yang mengubah data tak boleh diulang.
-        if (next.origin !== url.origin) throw new UserError(`API mengalihkan permintaan ke ${next.origin}. Guna URL akhir itu sebagai URL asas.`);
-        if (method !== 'GET' || hop >= 3) throw new UserError('API mengalihkan permintaan ke alamat lain. Semak path endpoint (contohnya "/" di hujung).');
+        // Credentials must not follow to another host, and requests that change data must not be repeated.
+        if (next.origin !== url.origin) throw new UserError(`The API redirects to ${next.origin}. Use that final URL as the base URL.`);
+        if (method !== 'GET' || hop >= 3) throw new UserError('The API redirects to another address. Check the endpoint path (for example a trailing "/").');
         url = next;
         continue;
       }
@@ -77,8 +77,8 @@ export async function outbound(
   } catch (e: any) {
     if (e instanceof UserError) throw e;
     if (e?.cause instanceof UserError) throw e.cause;
-    if (e?.name === 'TimeoutError') throw new UserError(`API tidak menjawab dalam ${config.requestTimeoutMs / 1000} saat.`, 504);
+    if (e?.name === 'TimeoutError') throw new UserError(`The API did not respond within ${config.requestTimeoutMs / 1000} seconds.`, 504);
     const code = e?.cause?.code ?? e?.code;
-    throw new UserError(`Tidak dapat menghubungi ${url.host}${code ? ` (${code})` : ''}.`, 502);
+    throw new UserError(`Could not reach ${url.host}${code ? ` (${code})` : ''}.`, 502);
   }
 }

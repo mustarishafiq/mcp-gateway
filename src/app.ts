@@ -20,7 +20,7 @@ export function createApp() {
       'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       ...(config.secureCookies ? { 'strict-transport-security': 'max-age=31536000' } : {}),
     });
-    // Client MCP dalam browser perlukan CORS. Laluan ini guna token, bukan cookie.
+    // Browser-based MCP clients need CORS. These routes use tokens, not cookies.
     if (/^\/(mcp\/|token$|register$|revoke$|\.well-known\/)/.test(req.path)) {
       res.set({ 'access-control-allow-origin': '*', 'access-control-expose-headers': 'www-authenticate, mcp-session-id, retry-after' });
       if (req.method === 'OPTIONS') {
@@ -37,15 +37,15 @@ export function createApp() {
   app.use('/api', api);
   for (const font of ['gabarito', 'onest']) app.use('/fonts', express.static(dir(`../node_modules/@fontsource-variable/${font}/files`), { maxAge: '30d' }));
   app.use(express.static(dir('../public')));
-  app.use((_req, res) => { res.status(404).type('text').send('Tidak dijumpai'); });
+  app.use((_req, res) => { res.status(404).type('text').send('Not found'); });
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
     if (err instanceof UserError) return void res.status(err.status).json({ error: err.message });
-    if (err?.type === 'entity.too.large') return void res.status(413).json({ error: 'Data terlalu besar.' });
-    if (err?.type === 'entity.parse.failed') return void res.status(400).json({ error: 'JSON tidak sah.' });
+    if (err?.type === 'entity.too.large') return void res.status(413).json({ error: 'Request is too large.' });
+    if (err?.type === 'entity.parse.failed') return void res.status(400).json({ error: 'Invalid JSON.' });
     console.error(err);
-    res.status(500).json({ error: 'Ralat dalaman. Semak log server.' });
+    res.status(500).json({ error: 'Internal error. Check the server log.' });
   });
   return app;
 }

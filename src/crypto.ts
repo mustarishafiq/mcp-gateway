@@ -22,7 +22,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(await derive(password, salt!), hash!);
 }
 
-/** AES-256-GCM. ID sistem diikat sebagai AAD supaya ciphertext tak boleh dipindah ke sistem lain. */
+/** AES-256-GCM. The system ID is bound as AAD so a ciphertext cannot be moved to another system. */
 export function encrypt(plain: string, aad: string): string {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', config.encryptionKey, iv).setAAD(Buffer.from(aad));

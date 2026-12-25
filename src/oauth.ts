@@ -15,7 +15,7 @@ export const metadataUrl = (slug: string) => `${config.publicUrl}/.well-known/oa
 
 export interface Grant { connection_id: string; user_id: string; can_write: boolean; client_name: string }
 
-/** Token hanya sah untuk satu sistem, dan hanya selagi pengguna masih aktif dan masih ada akses. */
+/** A token works for one system only, and only while the user is active and still has access. */
 export async function authenticate(token: string, systemId: string): Promise<Grant | undefined> {
   return one<Grant>(
     `update connections c set last_used_at = now()
@@ -44,11 +44,11 @@ async function issueTokens(c: PoolClient, connectionId: string) {
 }
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const page = (title: string, body: string) => `<!doctype html><html lang="ms"><head><meta charset="utf-8">
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"></head>
 <body><main class="gate"><div class="gate-box">${body}</div></main></body></html>`;
 const fail = (res: Response, message: string) =>
-  res.status(400).send(page('Tidak dapat disambung', `<h1>Tidak dapat disambung</h1><p>${esc(message)}</p><p>Mulakan semula sambungan daripada aplikasi anda.</p>`));
+  res.status(400).send(page('Could not connect', `<h1>Could not connect</h1><p>${esc(message)}</p><p>Start the connection again from your app.</p>`));
 
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 function validRedirect(raw: unknown): raw is string {
@@ -58,11 +58,11 @@ function validRedirect(raw: unknown): raw is string {
     if (u.hash) return false;
     if (u.protocol === 'https:') return true;
     if (u.protocol === 'http:') return LOOPBACK.includes(u.hostname);
-    // Aplikasi desktop seperti Cursor guna skema sendiri.
+    // Desktop apps such as Cursor use their own scheme.
     return /^[a-z][a-z0-9+.-]*:$/.test(u.protocol) && raw.includes('://') && !/^(javascript|data|vbscript|file|blob|about|ws|wss|ftp):$/.test(u.protocol);
   } catch { return false; }
 }
-/** Padanan tepat, kecuali port loopback yang boleh berubah (RFC 8252). */
+/** Exact match, except for loopback ports, which may change (RFC 8252). */
 function redirectMatches(registered: string[], given: string) {
   if (registered.includes(given)) return true;
   try {
@@ -75,14 +75,14 @@ function redirectMatches(registered: string[], given: string) {
 interface Client { id: string; name: string; redirect_uris: string[]; auth_method: string; secret_hash: string | null }
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
-/** Semakan yang sama untuk paparan (GET) dan keputusan (POST). */
+/** The same checks for the page (GET) and the decision (POST). */
 async function parseAuthorize(p: Record<string, unknown>) {
   const client = await one<Client>('select * from oauth_clients where id=$1', [str(p.client_id)]);
-  if (!client) return { error: 'Aplikasi ini tidak dikenali atau pendaftarannya sudah luput.' };
+  if (!client) return { error: 'This app is not recognised or its registration has expired.' };
   const redirectUri = str(p.redirect_uri);
-  if (!redirectMatches(client.redirect_uris, redirectUri)) return { error: 'Alamat pulang aplikasi tidak sepadan dengan pendaftarannya.' };
+  if (!redirectMatches(client.redirect_uris, redirectUri)) return { error: 'The return address of the app does not match its registration.' };
   if (p.response_type !== 'code' || p.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(str(p.code_challenge)))
-    return { error: 'Aplikasi ini tidak menyokong kaedah login yang diperlukan (OAuth dengan PKCE S256).' };
+    return { error: 'This app does not support the required login method (OAuth with PKCE S256).' };
   return { client, redirectUri, challenge: str(p.code_challenge), state: str(p.state), resource: str(p.resource).replace(/\/$/, '') };
 }
 function back(uri: string, params: Record<string, string>) {
@@ -124,7 +124,7 @@ oauth.post('/register', express.json({ limit: '32kb' }), async (req, res) => {
   if (!['none', 'client_secret_post', 'client_secret_basic'].includes(method)) return void res.status(400).json({ error: 'invalid_client_metadata' });
   const id = randomToken('mgw_client_');
   const secret = method === 'none' ? undefined : randomToken('mgw_cs_');
-  const name = str(req.body.client_name).replace(/[\p{C}]/gu, '').slice(0, 80) || 'Aplikasi tanpa nama';
+  const name = str(req.body.client_name).replace(/[\p{C}]/gu, '').slice(0, 80) || 'Unnamed app';
   await q('insert into oauth_clients (id, secret_hash, name, redirect_uris, auth_method) values ($1,$2,$3,$4,$5)',
     [id, secret ? sha256(secret) : null, name, JSON.stringify(uris), method]);
   res.status(201).json({
@@ -141,22 +141,22 @@ oauth.get('/authorize', async (req: Request, res) => {
   if (!user) return void res.redirect(`/?next=${encodeURIComponent(req.originalUrl)}`);
 
   const systems = (await accessibleSystems(user)).filter((s) => s.enabled && (!a.resource || mcpUrl(s.slug) === a.resource));
-  if (!systems.length) return void fail(res, a.resource ? `Akaun ${user.email} tiada akses kepada sistem ini, atau sistem ini dimatikan.` : 'Akaun anda belum ada akses kepada mana-mana sistem.');
+  if (!systems.length) return void fail(res, a.resource ? `The account ${user.email} has no access to this system, or the system is turned off.` : 'Your account has no access to any system yet.');
   const hidden = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'resource']
     .map((k) => `<input type="hidden" name="${k}" value="${esc(str(req.query[k]))}">`).join('');
   const target = new URL(a.redirectUri);
-  res.send(page(`Sambung ${a.client.name}`, `
+  res.send(page(`Connect ${a.client.name}`, `
     <div class="rail" aria-hidden="true"><span class="chip">${esc(a.client.name.slice(0, 1).toUpperCase())}</span><i class="wire live"></i><span class="hub-mini"><i></i><i></i><i></i></span><i class="wire live"></i><span class="plug hue-${systems.length === 1 ? systems[0]!.hue : 1}">${systems.length === 1 ? esc(systems[0]!.name.slice(0, 1).toUpperCase()) : '+'}</span></div>
-    <h1>Benarkan ${esc(a.client.name)} guna ${systems.length === 1 ? esc(systems[0]!.name) : 'sistem anda'}?</h1>
-    <p>Anda log masuk sebagai <strong>${esc(user.email)}</strong>. Selepas dibenarkan, anda akan dibawa ke <strong>${esc(target.host || target.protocol)}</strong>. Teruskan hanya jika anda sendiri yang memulakan sambungan ini.</p>
+    <h1>Allow ${esc(a.client.name)} to use ${systems.length === 1 ? esc(systems[0]!.name) : 'your systems'}?</h1>
+    <p>You are logged in as <strong>${esc(user.email)}</strong>. After you allow this, you will be taken to <strong>${esc(target.host || target.protocol)}</strong>. Continue only if you started this connection yourself.</p>
     <form method="post" action="/authorize">${hidden}<input type="hidden" name="csrf" value="${esc(user.csrf)}">
       ${systems.length === 1 ? `<input type="hidden" name="system" value="${systems[0]!.id}">`
-        : `<label class="field"><span>Sistem</span><select name="system">${systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>`}
-      <fieldset class="choices"><legend>Apa yang boleh dibuat</legend>
-        <label class="choice"><input type="radio" name="access" value="read" checked><span><b>Baca sahaja</b><small>Cari dan lihat data.</small></span></label>
-        <label class="choice"><input type="radio" name="access" value="write"><span><b>Baca dan ubah</b><small>Termasuk tool tambah, kemas kini atau padam yang admin hidupkan.</small></span></label>
+        : `<label class="field"><span>System</span><select name="system">${systems.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>`}
+      <fieldset class="choices"><legend>What it can do</legend>
+        <label class="choice"><input type="radio" name="access" value="read" checked><span><b>Read only</b><small>Search and view data.</small></span></label>
+        <label class="choice"><input type="radio" name="access" value="write"><span><b>Read and write</b><small>Includes the create, update and delete tools an admin has turned on.</small></span></label>
       </fieldset>
-      <div class="actions"><button class="btn primary" name="decision" value="allow">Benarkan</button><button class="btn" name="decision" value="deny">Tolak</button></div>
+      <div class="actions"><button class="btn primary" name="decision" value="allow">Allow</button><button class="btn" name="decision" value="deny">Deny</button></div>
     </form>`));
 });
 
@@ -164,10 +164,10 @@ oauth.post('/authorize', express.urlencoded({ extended: false, limit: '32kb' }),
   const a = await parseAuthorize(req.body ?? {});
   if ('error' in a) return void fail(res, a.error!);
   const user = await currentUser(req);
-  if (!user || !safeEqual(str(req.body.csrf), user.csrf)) return void fail(res, 'Sesi login anda sudah tamat.');
+  if (!user || !safeEqual(str(req.body.csrf), user.csrf)) return void fail(res, 'Your login session has expired.');
   if (req.body.decision !== 'allow') return void res.redirect(303, back(a.redirectUri, { error: 'access_denied', state: a.state }));
   const system = (await accessibleSystems(user)).find((s) => s.id === req.body.system && s.enabled && (!a.resource || mcpUrl(s.slug) === a.resource));
-  if (!system) return void fail(res, 'Anda tiada akses kepada sistem ini.');
+  if (!system) return void fail(res, 'You have no access to this system.');
   const code = randomToken();
   await q(`insert into oauth_codes values ($1,$2,$3,$4,$5,$6,$7, now() + interval '2 minutes')`,
     [sha256(code), a.client.id, user.id, system.id, a.redirectUri, a.challenge, req.body.access === 'write']);
@@ -189,10 +189,10 @@ oauth.post('/token', express.urlencoded({ extended: false, limit: '32kb' }), asy
   const invalid = (d: string) => void res.status(400).json({ error: 'invalid_grant', error_description: d });
 
   if (b.grant_type === 'authorization_code') {
-    // Kod dipadam serta-merta: sekali guna, walaupun semakan seterusnya gagal.
+    // The code is deleted immediately: single use, even if a later check fails.
     const code = await one('delete from oauth_codes where code_hash=$1 and client_id=$2 returning *, expires_at > now() fresh', [sha256(str(b.code)), client.id]);
-    if (!code?.fresh || code.redirect_uri !== b.redirect_uri) return invalid('Kod tidak sah atau sudah luput');
-    if (createHash('sha256').update(str(b.code_verifier)).digest('base64url') !== code.challenge) return invalid('PKCE gagal');
+    if (!code?.fresh || code.redirect_uri !== b.redirect_uri) return invalid('Code is invalid or has expired');
+    if (createHash('sha256').update(str(b.code_verifier)).digest('base64url') !== code.challenge) return invalid('PKCE failed');
     const sys = await one<SystemRow>('select * from systems where id=$1', [code.system_id]);
     if (b.resource && sys && mcpUrl(sys.slug) !== str(b.resource).replace(/\/$/, '')) return void res.status(400).json({ error: 'invalid_target' });
     return void res.json(await tx(async (c) => {
@@ -207,14 +207,14 @@ oauth.post('/token', express.urlencoded({ extended: false, limit: '32kb' }), asy
         where t.hash=$1 and t.kind='refresh' and x.client_id=$2 for update of t`, [sha256(str(b.refresh_token)), client.id])).rows[0];
       if (!t?.fresh) return;
       if (t.used_at) {
-        // Token lama diguna semula lama selepas ditukar: anggap dicuri dan putuskan sambungan.
+        // An old token reused long after it was rotated: treat it as stolen and drop the connection.
         if (t.stale) await c.query('delete from connections where id=$1', [t.connection_id]);
         return;
       }
       await c.query('update tokens set used_at=now() where hash=$1', [t.hash]);
       return issueTokens(c, t.connection_id);
     });
-    return r ? void res.json(r) : invalid('Refresh token tidak sah');
+    return r ? void res.json(r) : invalid('Refresh token is invalid');
   }
   res.status(400).json({ error: 'unsupported_grant_type' });
 });
