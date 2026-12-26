@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Turn any HTTP API into an MCP server for Claude, ChatGPT, Cursor and other MCP clients.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"

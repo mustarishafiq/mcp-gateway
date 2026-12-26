@@ -1,5 +1,7 @@
 # MCP Gateway
 
+[![CI](https://github.com/mustarishafiq/mcp-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mustarishafiq/mcp-gateway/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Turn any HTTP API into an MCP server.** Many systems have an API but no MCP support, so they cannot be used from Claude, ChatGPT, Cursor and other AI apps. MCP Gateway sits in between: import the API once, choose which endpoints the AI may use, and get an MCP URL that works in any compatible client. The original system does not need to change.
 
 ![Live map: systems on the left, the gateway in the middle, AI apps on the right](docs/images/live-map.gif)
@@ -18,6 +20,7 @@
 - [Security](#security)
 - [Limits of this version](#limits-of-this-version)
 - [Development](#development)
+- [License](#license)
 
 ## What it does
 
@@ -264,3 +267,7 @@ TEST_DATABASE_URL=postgres://user:password@localhost:5432/gateway_test npm test
 | `src/db.ts` | Database schema and migrations |
 | `public/` | Dashboard |
 | `test/` | Importer tests and end-to-end gateway tests |
+
+## License
+
+[MIT](LICENSE)
